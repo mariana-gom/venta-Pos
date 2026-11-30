@@ -1,3 +1,4 @@
+import {OperationFeedbackProvider,useOperationFeedback} from './src/OperationFeedback';
 import {PendingSalesScreen} from './src/PendingSalesScreen';
 import {startWebSalesSync} from './src/api';
 import {SaleTabs} from './src/SaleTabs';
@@ -31,18 +32,19 @@ const tabs=[{id:'home',name:'Inicio',icon:'home'},{id:'cash',name:'Caja',icon:'i
 // Módulos que se abren desde "Más": marcan esa pestaña y el botón atrás regresa a ella.
 const moreTabs:Tab[]=['pending','expenses','catalog','operations','routes','inventory','routeclose','results','settings'];
 export type Run=(fn:()=>Promise<void>,success?:string)=>void;
-export default function App(){return <SafeAreaProvider><Main/></SafeAreaProvider>;}
+export default function App(){return <SafeAreaProvider><OperationFeedbackProvider><Main/></OperationFeedbackProvider></SafeAreaProvider>;}
 function Main(){
+ const {error,setError}=useOperationFeedback();
  const {width}=useWindowDimensions();
  const [viewportHeight,setViewportHeight]=useState<number|undefined>(undefined);useEffect(()=>{if(Platform.OS!=='web')return;const change=()=>setViewportHeight(window.visualViewport?.height);change();window.visualViewport?.addEventListener('resize',change);return ()=>window.visualViewport?.removeEventListener('resize',change);},[]);
- const [user,setUser]=useState<User|null>(null),[boot,setBoot]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState<{text:string;detail?:string}|null>(null),[tab,setTab]=useState<Tab>('home');
+ const [user,setUser]=useState<User|null>(null),[boot,setBoot]=useState(true),[busy,setBusy]=useState(false),[tab,setTab]=useState<Tab>('home');
  const [products,setProducts]=useState<Product[]>([]),[customers,setCustomers]=useState<Customer[]>([]),[platforms,setPlatforms]=useState<PayPlatform[]>([]),[sessions,setSessions]=useState<CashSession[]>([]),[settings,setSettings]=useState<Settings>({business_name:"Dok Pollo MC",paper_width:80}),[sale,setSale]=useState<Sale|null>(null),[closure,setClosure]=useState<Closure|null>(null),[sessionFilter,setSessionFilter]=useState(''),[historyVersion,setHistoryVersion]=useState(0),[catalogTab,setCatalogTab]=useState<'products'|'customers'>('products'),[catalogVersion,setCatalogVersion]=useState(0),[toast,setToast]=useState('');
  const [route,setRoute]=useState<{id:string;name:string}|null>(null),[flow,setFlow]=useState(false);
  const keyboard=useKeyboardVisible(),sync=useSyncStatus();
  const toastTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  const notify=useCallback((text:string)=>{setToast(text);clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(''),2600);},[]);
  const run=useCallback<Run>((fn,success)=>{setBusy(true);setError(null);void fn().then(()=>{if(success)notify(success);}).catch(async(e:unknown)=>{
-  setError({text:e instanceof Error?e.message:'Ocurrió un error inesperado. Inténtalo nuevamente.',detail:e instanceof ApiError?e.detail:e instanceof Error?undefined:String(e)});
+  setError({title:e instanceof Error&&'operationTitle' in e&&typeof e.operationTitle==='string'?e.operationTitle:'No se pudo completar la operación',text:e instanceof Error?e.message:'Ocurrió un error inesperado. Inténtalo nuevamente.',detail:e instanceof ApiError?e.detail:e instanceof Error?undefined:String(e)});
   if(e instanceof ApiError&&e.status===401&&!e.detail.includes('/auth/login')){await forgetSession();setUser(null);setError({text:'Tu sesión terminó. Ingresa de nuevo para continuar.'});}
  }).finally(()=>setBusy(false));},[notify]);
  const refresh=useCallback(async()=>{
@@ -60,7 +62,7 @@ function Main(){
  function catalog(sub:'products'|'customers'){setCatalogTab(sub);setCatalogVersion(n=>n+1);go('catalog');}
  const logout=()=>run(async()=>{await signOut();setUser(null);setProducts([]);setCustomers([]);setPlatforms([]);setSessions([]);setSale(null);setClosure(null);setSessionFilter('');setTab('home');});
  if(boot)return <SafeAreaView style={local.root}><View style={{flex:1,alignItems:'center',justifyContent:'center',gap:18}}><Logo width={120}/><Text style={styles.h2}>DOK POLLO MC</Text><ActivityIndicator color={colors.accent}/></View></SafeAreaView>;
- const errorBanner=error&&<View style={local.bannerWrap}><Banner text={error.text} detail={error.detail} onClose={()=>setError(null)}/></View>;
+ const errorBanner=error&&<View style={local.bannerWrap}><Banner title={error.title} text={error.text} detail={error.detail} onClose={()=>setError(null)}/></View>;
  if(!user)return <SafeAreaView style={[local.root,viewportHeight?{height:viewportHeight}:undefined]} edges={['top','left','right','bottom']}><StatusBar style="dark"/><ProgressBar active={busy}/>{errorBanner}
   <LoginScreen busy={busy} onSubmit={(username,password)=>run(async()=>{const u=await signIn(username,password);setUser(u);setTab('home');await refresh();})}/></SafeAreaView>;
  const brand='DOK POLLO MC',narrow=width<360,state=sync&&syncSummary(sync);

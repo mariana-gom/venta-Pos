@@ -1,3 +1,4 @@
+import {useOperationFeedback} from './OperationFeedback';
 import React, {useEffect, useRef, useState, type Ref} from 'react';
 import {ActivityIndicator, Animated, BackHandler, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle} from 'react-native';
 import {Feather} from '@expo/vector-icons';
@@ -237,6 +238,8 @@ export function Divider() { return <View style={styles.divider}/>; }
 /** Hoja inferior para formularios y selecciones rápidas. Botón atrás de Android la cierra. */
 export function Sheet({visible, onClose, title, subtitle, children, footer}: {visible: boolean; onClose: () => void; title: string; subtitle?: string; children: React.ReactNode; footer?: React.ReactNode}) {
   const insets = useSafeAreaInsets();
+  const {error,setError}=useOperationFeedback();
+  useEffect(()=>{if(visible)setError(null);},[visible]);
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
     <KeyboardAvoidingView style={{flex: 1}} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <Pressable accessibilityLabel="Cerrar" style={styles.scrim} onPress={onClose}/>
@@ -246,6 +249,7 @@ export function Sheet({visible, onClose, title, subtitle, children, footer}: {vi
           <View style={{flex: 1, gap: 2}}><Text accessibilityRole="header" style={styles.h2}>{title}</Text>{subtitle && <Text style={styles.small}>{subtitle}</Text>}</View>
           <IconButton icon="x" label="Cerrar" onPress={onClose} size={40}/>
         </View>
+        {error&&<View testID="operation-error-in-sheet" style={{paddingHorizontal:16,paddingBottom:10,maxHeight:220}}><ScrollView keyboardShouldPersistTaps="handled"><Banner title={error.title} text={error.text} detail={error.detail} onClose={()=>setError(null)}/></ScrollView></View>}
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal: 16, paddingBottom: 12, gap: 14}}>{children}</ScrollView>
         {footer && <View style={{paddingHorizontal: 16, paddingTop: 10, gap: 8, borderTopWidth: 1, borderTopColor: colors.line}}>{footer}</View>}
       </View>

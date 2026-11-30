@@ -1,3 +1,4 @@
+import {annotateOperationError} from './operation-errors';
 import {invoiceFilename} from '../../server/src/document-name';
 import * as SecureStore from 'expo-secure-store';
 import {Platform} from 'react-native';
@@ -11,6 +12,9 @@ import {API_URL,ApiError,remote} from './transport';
 import {activateLocal,restoreLocal,forgetLocal,localRequest,autoPrepareSession,localDocument,offlineEnabled,syncNow,readDraftRequest,saveDraftRequest,cacheLegacySale,cachedPrintRecord} from './offline/runtime';
 let currentUser:User|null=null;
 export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
+ try{return await performRequest<T>(path,method,body);}catch(e){throw annotateOperationError(e,path,method);}
+}
+async function performRequest<T>(path:string,method='GET',body?:unknown):Promise<T>{
  if(offlineEnabled&&currentUser){const local=await localRequest(currentUser,path,method,body);if(local.handled)return local.value as T;}
  const outboxKey=Platform.OS==='web'&&currentUser&&path==='/sales'&&method==='POST'?'pos-sale-outbox-'+currentUser.id+'-'+(body as any).request_key:'';
  if(outboxKey)localStorage.setItem(outboxKey,JSON.stringify(body));
@@ -81,13 +85,22 @@ export async function downloadPdf(path:string,name='estado-de-cuenta.pdf'){
 }
 
 export async function uploadExpenseEvidence(uri:string,sessionId:string,requestKey:string,onProgress:(value:number)=>void):Promise<string>{
+ try{return await performEvidenceUpload(uri,sessionId,requestKey,onProgress);}catch(e){throw annotateOperationError(e,'/expenses/evidence','POST');}
+}
+function evidenceUploadResult(status:number,body:string):string{
+ let value:any;try{value=JSON.parse(body);}catch{throw new ApiError('No se recibió una confirmación válida de la fotografía. Reintenta la carga; el gasto todavía no se ha registrado.',status>=400?status:502);}
+ if(status!==200)throw new ApiError(typeof value?.error==='string'?value.error:'No se pudo cargar la fotografía del gasto. Reintenta la carga.',status);
+ if(typeof value?.id!=='string'||!value.id)throw new ApiError('No se confirmó la fotografía. Reintenta la carga antes de guardar el gasto.',502);
+ return value.id;
+}
+async function performEvidenceUpload(uri:string,sessionId:string,requestKey:string,onProgress:(value:number)=>void):Promise<string>{
  const url=API_URL+'/api/expenses/evidence?'+new URLSearchParams({session_id:sessionId,request_key:requestKey});
  if(Platform.OS!=='web'){
   const task=FileSystem.createUploadTask(url,uri,{httpMethod:'POST',uploadType:FileSystem.FileSystemUploadType.BINARY_CONTENT,headers:{Authorization:`Bearer ${token}`,'Content-Type':'image/jpeg'}},p=>onProgress(p.totalBytesExpectedToSend?Math.round(p.totalBytesSent*100/p.totalBytesExpectedToSend):0));
-  const result=await task.uploadAsync();if(!result)throw new Error('Carga cancelada; puedes reintentar.');const value=JSON.parse(result.body);if(result.status!==200)throw new ApiError(value.error||'No se pudo cargar la evidencia.',result.status);onProgress(100);return value.id;
+  const result=await task.uploadAsync();if(!result)throw new Error('Carga cancelada; puedes reintentar.');const id=evidenceUploadResult(result.status,result.body);onProgress(100);return id;
  }
  const blob=await(await fetch(uri)).blob();
- return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST',url);xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('Content-Type',blob.type||'image/jpeg');xhr.upload.onprogress=p=>{if(p.lengthComputable)onProgress(Math.round(p.loaded*100/p.total));};xhr.onerror=()=>reject(new Error('Se perdió la conexión. Reintenta la carga.'));xhr.onload=()=>{const value=JSON.parse(xhr.responseText);if(xhr.status!==200)return reject(new ApiError(value.error||'No se pudo cargar la evidencia.',xhr.status));resolve(value.id);};xhr.send(blob);});
+ return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST',url);xhr.setRequestHeader('Authorization','Bearer '+token);xhr.setRequestHeader('Content-Type',blob.type||'image/jpeg');xhr.upload.onprogress=p=>{if(p.lengthComputable)onProgress(Math.round(p.loaded*100/p.total));};xhr.timeout=60000;xhr.onerror=()=>reject(new ApiError('Se perdió la conexión al cargar la fotografía. Reintenta la carga.',0));xhr.ontimeout=()=>reject(new ApiError('La fotografía tardó demasiado en cargar. Revisa la conexión y reintenta.',0));xhr.onload=()=>{try{resolve(evidenceUploadResult(xhr.status,xhr.responseText));}catch(e){reject(e);}};xhr.send(blob);});
 }
 export async function evidenceImage(id:string,size:'thumbnail'|'image'):Promise<string>{
  const url=API_URL+'/api/expenses/evidence/'+encodeURIComponent(id)+'/'+size;
