@@ -29,7 +29,7 @@ export function Receipt({sale, width}: {sale: Sale; width: 58 | 80}) {
     {!!place && <T center small>{place}</T>}
     {!!s.business_phone && !s.business_whatsapp && <T center small>Tel. {s.business_phone}</T>}
     <View style={r.solid}/>
-    <T center small bold>COMPROBANTE DE VENTA</T>
+    <T center small bold>{s.provisional?'VENTA PROVISIONAL':'COMPROBANTE DE VENTA'}</T>{s.provisional&&<T center bold>PENDIENTE DE VALIDACIÓN DE STOCK Y PAGOS</T>}
     <T center big bold>Venta {saleNumber(sale)}</T>
     <View style={r.solid}/>
     <Pair left="Fecha" right={shortDate(sale.created_at)}/>

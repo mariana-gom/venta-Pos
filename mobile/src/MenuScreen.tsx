@@ -14,6 +14,7 @@ export function MenuScreen({user, route, go, onCatalog}: Props) {
   const admin = user.role === 'admin';
   const groups: {title: string; items: Item[]}[] = [
     {title: 'Cobros y gastos', items: [
+      {id:'pending',icon:'alert-triangle',title:'Ventas por validar',subtitle:admin?'Resolver ventas provisionales sin stock o con novedades':'Consultar tus ventas provisionales',onPress:()=>go('pending')},
       {id: 'expenses', icon: 'minus-circle', title: 'Gastos', subtitle: 'Registrar y consultar gastos en efectivo por caja', onPress: () => go('expenses')},
       {id: 'operations', icon: 'credit-card', title: 'Cuentas por cobrar', subtitle: 'Clientes con deuda, abonos y estados de cuenta', onPress: () => go('operations')},
     ]},

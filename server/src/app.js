@@ -1,3 +1,7 @@
+import {mountPendingSales} from './pending-sales.js';
+import {mountWorkspaces} from './sale-workspaces.js';
+import {invoiceFilename} from './document-name.js';
+import {paymentsFor} from './payments.js';
 import {mountExpenses} from './cash-expenses.js';
 import {dataGeneration} from './data-generation.js';
 import {normalizedReference} from './payments.js';
@@ -62,7 +66,7 @@ export function createApp(db) {
  });
  app.get('/api/payment-reference',(req,res)=>res.json({duplicate:!!db.prepare('SELECT 1 FROM payment_references WHERE platform_id=? AND normalized_reference=?').get(String(req.query.platform_id||''),normalizedReference(req.query.reference))}));
  app.post('/api/sale-drafts',validate(z.object({customer_id:z.string().uuid(),agent_id:z.string().uuid(),request_key:z.string().uuid()})),(req,res)=>res.json(startSale(db,req.user,req.input)));
- mountBusiness(app,db);
+ mountBusiness(app,db);mountWorkspaces(app,db);mountPendingSales(app,db);
  mountCommerce(app,db);
  app.get('/api/products',(req,res)=>res.json(productsFor(db,req.user)));
  const saveProduct=(req,res)=>res.json(transaction(db,()=>{
@@ -126,7 +130,7 @@ export function createApp(db) {
   if(f.to){const date=new Date(`${f.to}T05:00:00.000Z`);date.setUTCDate(date.getUTCDate()+1);where.push('s.created_at<?');params.push(date.toISOString());}
   const base=`FROM sales s LEFT JOIN (SELECT sale_id,CASE WHEN COUNT(*)>1 THEN 'mixed' ELSE MIN(method) END method,CASE WHEN COUNT(*)>1 THEN 'Varios' ELSE MIN(platform_name) END platform_name FROM payments GROUP BY sale_id) p ON p.sale_id=s.id LEFT JOIN sale_terms t ON t.sale_id=s.id ${where.length?'WHERE '+where.join(' AND '):''}`;
   const count=db.prepare(`SELECT COUNT(DISTINCT s.id) AS n ${base}`).get(...params).n;
-  const rows=db.prepare(`SELECT s.*,${saleMethod} AS method,p.platform_name ${base} ORDER BY s.created_at DESC LIMIT 50 OFFSET ?`).all(...params,(f.page-1)*50).map(s=>({...s,...balance(db,s.id),snapshot:JSON.parse(s.snapshot)}));
+  const rows=db.prepare(`SELECT s.*,${saleMethod} AS method,p.platform_name ${base} ORDER BY s.created_at DESC LIMIT 50 OFFSET ?`).all(...params,(f.page-1)*50).map(s=>({...s,...balance(db,s.id),payments:paymentsFor(db,s.id),snapshot:JSON.parse(s.snapshot)}));
   // Primera versión: un pago por venta. Modelo de pagos permite ampliación a varios.
   const groups={};for(const [key,expr] of Object.entries({seller:'s.seller_id',customer:'s.customer_id',date:"date(s.created_at,'-5 hours')",method:saleMethod,platform:'p.platform_name'}))groups[key]=db.prepare(`SELECT ${expr} AS key,COUNT(*) AS count,SUM(CASE WHEN EXISTS(SELECT 1 FROM sale_voids v WHERE v.sale_id=s.id) THEN 0 ELSE s.total_cents END) AS total_cents ${base} GROUP BY ${expr}`).all(...params);
   res.json({sales:rows,count,page:f.page,groups});
@@ -134,7 +138,7 @@ export function createApp(db) {
  app.get('/api/sales/:id',(req,res)=>res.json(saleDetail(db,req.user,req.params.id)));
  app.get('/api/sales/:id/pdf',async(req,res)=>{
   const width=paperWidth(db,req.query.width);const sale=saleDetail(db,req.user,req.params.id);
-  res.type('pdf').set('Content-Disposition',`inline; filename="venta-${sale.number}-${width}mm.pdf"`).send(await storedPdf(db,'sale',sale,width));
+  res.type('pdf').set('Content-Disposition',`inline; filename="${invoiceFilename(sale)}"`).send(await storedPdf(db,'sale',sale,width));
  });
  app.post('/api/cash-sessions/:id/close',admin,validate(schemas.closing),async(req,res)=>{const closure=closeSession(db,req.user,req.params.id,req.input);res.status(201).json({...closure,...await generateDocuments(db,'closure',closure)});});
  app.get('/api/closures',admin,(_,res)=>res.json(db.prepare(`SELECT cl.*,${SESSION_NUMBER} AS session_number FROM closures cl JOIN cash_sessions c ON c.id=cl.session_id ORDER BY cl.created_at DESC`).all().map(c=>({...c,snapshot:JSON.parse(c.snapshot)}))));

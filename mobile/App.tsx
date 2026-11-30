@@ -1,3 +1,6 @@
+import {PendingSalesScreen} from './src/PendingSalesScreen';
+import {startWebSalesSync} from './src/api';
+import {SaleTabs} from './src/SaleTabs';
 import {ExpensesScreen} from './src/ExpensesScreen';
 import {InventoryScreen} from './src/InventoryScreen';
 import {RouteClosureScreen} from './src/RouteClosureScreen';
@@ -26,7 +29,7 @@ import {MenuScreen} from './src/MenuScreen';
 // Lo diario queda a un toque; el resto de módulos vive en "Más", agrupado por tarea.
 const tabs=[{id:'home',name:'Inicio',icon:'home'},{id:'cash',name:'Caja',icon:'inbox'},{id:'sale',name:'Vender',icon:'shopping-cart'},{id:'history',name:'Historial',icon:'clock'},{id:'more',name:'Más',icon:'grid'}] as const;
 // Módulos que se abren desde "Más": marcan esa pestaña y el botón atrás regresa a ella.
-const moreTabs:Tab[]=['expenses','catalog','operations','routes','inventory','routeclose','results','settings'];
+const moreTabs:Tab[]=['pending','expenses','catalog','operations','routes','inventory','routeclose','results','settings'];
 export type Run=(fn:()=>Promise<void>,success?:string)=>void;
 export default function App(){return <SafeAreaProvider><Main/></SafeAreaProvider>;}
 function Main(){
@@ -50,6 +53,7 @@ function Main(){
  // Botón atrás de Android: primero cierra hojas/subpantallas, luego vuelve a Más (desde sus módulos) o a Inicio, y solo entonces sale.
  useHardwareBack(()=>{if(user&&moreTabs.includes(tab)){setTab('more');return true;}if(user&&tab!=='home'){setTab('home');return true;}return false;});
  useEffect(()=>{if(!user||!offlineEnabled)return;const stop=startSync();let last:string|null=null;const unsubscribe=subscribeSync(s=>{if(!s.running&&s.last_sync&&s.last_sync!==last){last=s.last_sync;void refresh().catch(()=>{});}});return ()=>{stop();unsubscribe();};},[user?.id,refresh]);
+ useEffect(()=>user?startWebSalesSync(refresh):undefined,[user?.id,refresh]);
  const own=sessions.find(s=>s.opened_by===user?.id&&s.state==='open'&&(offlineEnabled||!s.device_id));
  function go(target:Tab){setError(null);setTab(target);}
  function history(selectedSale:Sale|null=null,selectedClosure:Closure|null=null,filter=''){setSale(selectedSale);setClosure(selectedClosure);setSessionFilter(filter);setHistoryVersion(n=>n+1);go('history');}
@@ -86,13 +90,14 @@ function Main(){
    {tab==='home'&&<HomeScreen user={user} route={route} sessions={sessions} busy={busy} run={run} refresh={refresh} go={go} onHistory={()=>history()} onCatalog={catalog}/>}
    {tab==='more'&&<MenuScreen user={user} route={route} go={go} onCatalog={catalog}/>}
    {/* Vender permanece montada: el carrito no se pierde al cambiar de pestaña. */}
-   <View style={{flex:tab==='sale'?1:0,display:tab==='sale'?'flex':'none'}}><SaleScreen route={route} userId={user.id} active={tab==='sale'} session={own} products={products} customers={customers} platforms={platforms} paperWidth={Platform.OS==='android'?58:settings.paper_width} refresh={refresh} run={run} busy={busy} onViewSale={s=>history(s)} onOpenCash={()=>go('cash')} onFlowChange={setFlow}/></View>
+   <View style={{flex:tab==='sale'?1:0,display:tab==='sale'?'flex':'none'}}><SaleTabs route={route} userId={user.id} active={tab==='sale'} session={own} products={products} customers={customers} platforms={platforms} paperWidth={Platform.OS==='android'?58:settings.paper_width} refresh={refresh} run={run} busy={busy} onViewSale={s=>history(s)} onOpenCash={()=>go('cash')} onFlowChange={setFlow}/></View>
    {tab==='cash'&&<CashScreen sessions={sessions} user={user} refresh={refresh} run={run} busy={busy} onClosure={c=>history(null,c)} onHistory={id=>history(null,null,id)} onSell={()=>go('sale')}/>}
    {tab==='catalog'&&<CatalogScreen key={catalogVersion} onBack={()=>go('more')} initialTab={catalogTab} products={products} customers={customers} user={user} run={run} refresh={refresh} busy={busy}/>}
    {tab==='history'&&<HistoryScreen key={historyVersion} user={user} settings={settings} run={run} busy={busy} initialSale={sale} initialClosure={closure} sessionFilter={sessionFilter} clearInitial={()=>{setSale(null);setClosure(null);}} customers={customers} sessions={sessions}/>}
    {tab==='operations'&&<OperationsScreen onBack={()=>go('more')} user={user} products={products} customers={customers} session={own} run={run} busy={busy} refresh={refresh}/>}
    {tab==='routes'&&<RoutesScreen onBack={()=>go('more')} user={user} run={run} busy={busy}/>}
    {tab==='inventory'&&<InventoryScreen onBack={()=>go('more')} user={user} products={products} customers={customers} run={run} busy={busy} refresh={refresh}/>}
+   {tab==='pending'&&<PendingSalesScreen user={user} run={run} busy={busy} refresh={refresh} onBack={()=>go('more')}/>}
    {tab==='expenses'&&<ExpensesScreen user={user} sessions={sessions} run={run} busy={busy} refresh={refresh} onBack={()=>go('more')}/>}
    {tab==='routeclose'&&<RouteClosureScreen onBack={()=>go('more')} user={user} run={run} busy={busy} refresh={refresh}/>}
    {tab==='results'&&user.role==='admin'&&<ResultsScreen onBack={()=>go('more')} run={run} busy={busy}/>}

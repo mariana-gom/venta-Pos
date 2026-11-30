@@ -1,7 +1,8 @@
+import {SaleWorkspaceContext,useDraftField} from './SaleWorkspace';
 import {offlineEnabled} from './offline/runtime';
 import {useSyncStatus} from './DeviceSettings';
 import {SearchSelect} from './SearchSelect';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useContext,useEffect, useMemo, useRef, useState} from 'react';
 import {ScrollView,Platform, Pressable, Text, View, TextInput, Switch} from 'react-native';
 import {Feather} from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
@@ -16,20 +17,23 @@ const KG_PRESETS = ['0,25', '0,5', '1', '1,5', '2', '3'];
 const UNIT_PRESETS = ['1', '2', '3', '6', '12', '24'];
 const PAGE = 30;
 
-export function SaleScreen({route,userId, active, session, products:rawProducts, customers, platforms, paperWidth, refresh, run, busy, onViewSale, onOpenCash, onFlowChange}: Props) {
+export function SaleScreen({route,userId, active, session, products:rawProducts, customers:allCustomers, platforms, paperWidth, refresh, run, busy, onViewSale, onOpenCash, onFlowChange}: Props) {
+  const customers=allCustomers.filter(c=>(c as any).route_id===route?.id||(c as any).routes?.some((r:any)=>r.id===route?.id));
+  const workspace=useContext(SaleWorkspaceContext);
+  const pendingKey=workspace?userId+'-sale-'+workspace.id:userId;
   const keyboard=useKeyboardVisible(),scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sync=useSyncStatus();
-  const offlineReady=!!sync?.offline_ready;
-  const [cart, setCart] = useState<CartLine[]>([]), [query, setQuery] = useState(''), [limit, setLimit] = useState(PAGE), [view, setView] = useState<SaleView>('catalog');
-  const [customer, setCustomer] = useState(''), [pickCustomer, setPickCustomer] = useState(false), [customerSearch, setCustomerSearch] = useState(''), [newCustomer, setNewCustomer] = useState(false), [name, setName] = useState(''), [city, setCity] = useState('');
-  const [draft,setDraft]=useState<any>(null),[hasInitial,setHasInitial]=useState(false),[reference,setReference]=useState(''),[mixed,setMixed]=useState<{method:string;amount:string;reference:string}[]>([{method:'cash',amount:'',reference:''}]),[referenceErrors,setReferenceErrors]=useState<string[]>([]),[checkedRefs,setCheckedRefs]=useState('');
-  const [priorAmount,setPriorAmount]=useState(''),[priorMethod,setPriorMethod]=useState('cash'),[priorReference,setPriorReference]=useState(''),[priorEnabled,setPriorEnabled]=useState(false),[priorDebt,setPriorDebt]=useState(0);
-  const [agents,setAgents]=useState<Agent[]>([]),[agent,setAgent]=useState(''),[newType,setNewType]=useState('normal');
+  const offlineReady=!!sync?.offline_ready,localFirst=!!sync?.local_first_ready;
+  const [cart, setCart] = useDraftField<CartLine[]>('cart',[]), [query, setQuery] = useDraftField('query',''), [limit, setLimit] = useDraftField('limit',PAGE), [view, setView] = useDraftField<SaleView>('view','catalog');
+  const [customer, setCustomer] = useDraftField('customer',''), [pickCustomer, setPickCustomer] = useState(false), [customerSearch, setCustomerSearch] = useDraftField('customerSearch',''), [newCustomer, setNewCustomer] = useState(false), [name, setName] = useDraftField('name',''), [city, setCity] = useDraftField('city','');
+  const [draft,setDraft]=useDraftField<any>('draft',null),[hasInitial,setHasInitial]=useDraftField('hasInitial',false),[reference,setReference]=useDraftField('reference',''),[mixed,setMixed]=useDraftField<{method:string;amount:string;reference:string}[]>('mixed',[{method:'cash',amount:'',reference:''}]),[referenceErrors,setReferenceErrors]=useState<string[]>([]),[checkedRefs,setCheckedRefs]=useState('');
+  const [priorAmount,setPriorAmount]=useDraftField('priorAmount',''),[priorMethod,setPriorMethod]=useDraftField('priorMethod','cash'),[priorReference,setPriorReference]=useDraftField('priorReference',''),[priorEnabled,setPriorEnabled]=useDraftField('priorEnabled',false),[priorDebt,setPriorDebt]=useDraftField('priorDebt',0);
+  const [agents,setAgents]=useState<Agent[]>([]),[agent,setAgent]=useDraftField('agent',''),[newType,setNewType]=useDraftField('newType','normal');
   useEffect(()=>{if(active)run(async()=>setAgents(await api<Agent[]>('/agents')));},[active,userId]);
   const customerType=customers.find(c=>c.id===customer)?.customer_type||'normal';
-  const products=useMemo(()=>rawProducts.filter(p=>p.active&&p.stock_milli!==null&&p.stock_milli>0).map(p=>({...p,price_cents:draft?(draft.prices[p.id]?.price_cents||0):customerType==='wholesale'?p.wholesale_price_cents||0:p.price_cents})),[rawProducts,customerType,draft]);
-  const [editing, setEditing] = useState<Product | null>(null), [qtyText, setQtyText] = useState('');
-  const [pay, setPay] = useState(''), [received, setReceived] = useState('');
+  const products=useMemo(()=>rawProducts.filter(p=>p.active&&(localFirst||p.stock_milli!==null&&p.stock_milli>0)).map(p=>({...p,price_cents:draft?(draft.prices[p.id]?.price_cents||0):customerType==='wholesale'?p.wholesale_price_cents||0:p.price_cents})),[rawProducts,customerType,draft,localFirst]);
+  const [editing, setEditing] = useState<Product | null>(null), [qtyText, setQtyText] = useDraftField('qtyText','');
+  const [pay, setPay] = useDraftField('pay',''), [received, setReceived] = useDraftField('received','');
   const [ready, setReady] = useState(false), [pending, setPending] = useState<Record<string, unknown> | null>(null), [done, setDone] = useState<{sale: Sale; change: number | null} | null>(null);
   // Bloqueo síncrono: un doble toque no alcanza a crear dos ventas aunque React aún no haya deshabilitado el botón.
   const confirming = useRef(false),startingDraft=useRef(false);
@@ -37,9 +41,9 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   useEffect(()=>{void enableScanner(active).catch(e=>setScanMessage(e.message));return ()=>{void enableScanner(false).catch(()=>{});};},[active]);
   useEffect(()=>{const subscription=onBarcode(code=>{if(!active)return;if(editing||pickCustomer||view==='pay'||done||pending){setScanMessage('Confirma o cierra el formulario actual antes de escanear el siguiente producto.');return;}const p=products.find(p=>p.active&&p.codes?.some(c=>c.code.toLowerCase()===code.trim().toLowerCase()));if(p){setScanMessage('');setView('catalog');openQuantity(p);}else{setQuery(code);setScanMessage(`No hay un producto con el código ${code}.`);}});return ()=>subscription?.remove();},[active,editing,pickCustomer,view,done,pending,products,cart,agent,customer]);
   const searchInput=useRef<React.ComponentRef<typeof TextInput>>(null);
-  const [credit,setCredit]=useState(false),[clearCart,setClearCart]=useState(false);
+  const [credit,setCredit]=useDraftField('credit',false),[clearCart,setClearCart]=useState(false);
   useEffect(()=>{if(active&&view==='catalog'&&!editing&&!pickCustomer&&!done){const timer=setTimeout(()=>Platform.OS==='web'?(searchInput.current as unknown as HTMLInputElement)?.focus({preventScroll:true}):searchInput.current?.focus(),350);return ()=>clearTimeout(timer);}},[active,view,editing,pickCustomer,done]);
-  useEffect(() => { run(async () => { setPending(await readPending(userId)); setReady(true); }); }, [userId]);
+  useEffect(() => { run(async () => { setPending(await readPending(pendingKey)); setReady(true); }); }, [userId]);
   // Al actualizar el catálogo, el carrito toma precios y existencias vigentes (la API rechaza precios desactualizados).
   useEffect(() => { setCart(lines => lines.map(l => ({...l, product: products.find(p => p.id === l.product.id) || l.product}))); }, [products]);
   // En web, advertir antes de cerrar o recargar con una venta sin terminar.
@@ -50,13 +54,13 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   }, [cart.length]);
   useBack(active && view !== 'catalog' && !done, () => setView('catalog'));
   // Durante el cobro la navegación inferior se oculta; Atrás y "Seguir agregando" vuelven a la venta sin perder nada.
-  useEffect(() => { onFlowChange?.(view === 'pay' && !done && !pending && !!session); }, [view, done, pending, session]);
+  useEffect(() => { if(active)onFlowChange?.(view === 'pay' && !done && !pending && !!session); }, [active,view, done, pending, session]);
 
   const selectedCustomer = customers.find(c => c.id === customer);
   const lines = cart.map(l => {
     const milli = parseQuantity(l.quantity, l.product.unit);
     const groupTotal=cart.filter(c=>l.product.group_id?c.product.group_id===l.product.group_id:c.product.id===l.product.id).reduce((n,c)=>n+(parseQuantity(c.quantity,c.product.unit)||0),0);
-    const short = milli !== null && l.product.stock_milli !== null && groupTotal > l.product.stock_milli;
+    const short = !localFirst && milli !== null && l.product.stock_milli !== null && groupTotal+(workspace?.otherCommitted[l.product.group_id||l.product.id]||0) > l.product.stock_milli;
     return {...l, milli, short:short||l.product.price_cents<=0||!products.some(p=>p.id===l.product.id), subtotal: milli ? lineSubtotal(l.product.price_cents, milli) : 0};
   });
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
@@ -72,10 +76,10 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   const refs=[...saleRefs,...(priorEnabled&&priorMethod!=='cash'?[{platform_id:priorMethod,reference:priorReference}]:[])];
   const priorCents=priorEnabled?moneyToCents(priorAmount):0;
   const refsKey=JSON.stringify(refs);
-  useEffect(()=>{if(offlineReady&&refs.length){setReferenceErrors(['Finaliza el modo sin internet para verificar pagos electrónicos.']);setCheckedRefs(refsKey);return;}if(!refs.length){setReferenceErrors([]);setCheckedRefs(refsKey);return;}let live=true;const timer=setTimeout(()=>{Promise.all(refs.map(async p=>{if(!p.reference.trim())return 'Ingresa la referencia de cada pago electrónico.';const r=await api<{duplicate:boolean}>('/payment-reference?'+new URLSearchParams(p));return r.duplicate?'Referencia ya registrada para este medio.':'';})).then(raw=>{const errors:string[]=raw;if(live){const keys=refs.map(p=>p.platform_id+'/'+p.reference.normalize('NFKC').replace(/\s/g,'').toUpperCase());if(new Set(keys).size<keys.length)errors.push('Hay referencias repetidas en las líneas de pago.');setReferenceErrors(errors.filter(Boolean));setCheckedRefs(refsKey);}}).catch(()=>{if(live){setReferenceErrors(['No se pudo verificar la referencia. Revisa la conexión.']);setCheckedRefs(refsKey);}});return ()=>{live=false;};},250);return ()=>{live=false;clearTimeout(timer);};},[refsKey,offlineReady]);
+  useEffect(()=>{if(localFirst){const keys=refs.map(p=>p.platform_id+'/'+p.reference.normalize('NFKC').replace(/\s/g,'').toUpperCase());setReferenceErrors(new Set(keys).size<keys.length?['Hay referencias repetidas en las líneas de pago.']:[]);setCheckedRefs(refsKey);return;}if(offlineReady&&refs.length){setReferenceErrors(['Finaliza el modo sin internet para verificar pagos electrónicos.']);setCheckedRefs(refsKey);return;}if(!refs.length){setReferenceErrors([]);setCheckedRefs(refsKey);return;}let live=true;const timer=setTimeout(()=>{Promise.all(refs.map(async p=>{if(!p.reference.trim())return 'Ingresa la referencia de cada pago electrónico.';const r=await api<{duplicate:boolean}>('/payment-reference?'+new URLSearchParams(p));return r.duplicate?'Referencia ya registrada para este medio.':'';})).then(raw=>{const errors:string[]=raw;if(live){const keys=refs.map(p=>p.platform_id+'/'+p.reference.normalize('NFKC').replace(/\s/g,'').toUpperCase());if(new Set(keys).size<keys.length)errors.push('Hay referencias repetidas en las líneas de pago.');setReferenceErrors(errors.filter(Boolean));setCheckedRefs(refsKey);}}).catch(()=>{if(live){setReferenceErrors(['No se pudo verificar la referencia. Revisa la conexión.']);setCheckedRefs(refsKey);}});return ()=>{live=false;};},250);return ()=>{live=false;clearTimeout(timer);};},[refsKey,offlineReady,localFirst]);
   const referencesOk=(!offlineReady||!refs.length)&&(!refs.length||(refs.every(p=>p.reference.trim())&&checkedRefs===refsKey&&!referenceErrors.length));
 
-  const valid = (!priorEnabled||(priorCents!==null&&priorCents>0&&priorCents<=priorDebt&&!offlineReady)) && (!offlineReady||method==='cash'||(method==='credit'&&(!hasInitial||mixed.every(p=>p.method==='cash')))) && !!draft && referencesOk && (method!=='mixed'||(mixedEntered===total&&paymentLinesValid)) && (method!=='credit'||(initialCents!==null&&initialCents>=0&&initialCents<=total&&(!hasInitial||(initialCents>0&&paymentLinesValid)))) && !!route && !!agent && !!session && !!customer && linesOk && !!method && (method==='credit'||!receivedError);
+  const valid = (!priorEnabled||(priorCents!==null&&priorCents>0&&priorCents<=priorDebt&&!offlineReady&&!localFirst)) && (!offlineReady||method==='cash'||(method==='credit'&&(!hasInitial||mixed.every(p=>p.method==='cash')))) && !!draft && referencesOk && (method!=='mixed'||(mixedEntered===total&&paymentLinesValid)) && (method!=='credit'||(initialCents!==null&&initialCents>=0&&initialCents<=total&&(!hasInitial||(initialCents>0&&paymentLinesValid)))) && !!route && !!agent && !!session && !!customer && linesOk && !!method && (method==='credit'||!receivedError);
   const inCart = (id: string) => lines.find(l => l.product.id === id);
 
   const visible = useMemo(() => {
@@ -105,27 +109,29 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
     setEditing(product); setQtyText(product.unit === 'unit' ? '1' : '');
   }
   const editMilli = editing ? parseQuantity(qtyText, editing.unit) : null;
-  const editShort = editing && editMilli !== null && editing.stock_milli !== null && editMilli + cart.filter(l=>editing.group_id?l.product.group_id===editing.group_id:l.product.id===editing.id).reduce((n,l)=>n+(parseQuantity(l.quantity,l.product.unit)||0),0)> editing.stock_milli;
+  const editShort = !localFirst && editing && editMilli !== null && editing.stock_milli !== null && editMilli+(workspace?.otherCommitted[editing.group_id||editing.id]||0) + cart.filter(l=>editing.group_id?l.product.group_id===editing.group_id:l.product.id===editing.id).reduce((n,l)=>n+(parseQuantity(l.quantity,l.product.unit)||0),0)> editing.stock_milli;
   function saveQuantity() { if (editing && editMilli !== null && !editShort) { setLine(editing, quantityText(editMilli+(inCart(editing.id)?.milli||0))); setEditing(null);setQuery(''); } }
 
-  async function chooseCustomer(id:string){if(startingDraft.current)return;if(draft)throw new Error('El cliente está fijo. Inicia una venta nueva para cambiarlo.');startingDraft.current=true;try{const d=await api<any>('/sale-drafts','POST',{customer_id:id,agent_id:agent,request_key:Crypto.randomUUID()});setDraft(d);setCustomer(id);if(!offlineReady){const account=await api<any>('/accounts/'+id);setPriorDebt(account.balance_cents||0);}else setPriorDebt(0);setPickCustomer(false);}finally{startingDraft.current=false;}}
-  function reset() {setPriorEnabled(false);setPriorAmount('');setPriorReference('');setPriorDebt(0);setDraft(null);setHasInitial(false);setReference('');setMixed([{method:'cash',amount:'',reference:''}]);setCredit(false);setCart([]); setPay(''); setReceived(''); setView('catalog'); setQuery(''); setCustomer(''); setLimit(PAGE); }
+  async function chooseCustomer(id:string){if(startingDraft.current)return;if(draft)throw new Error('El cliente está fijo. Inicia una venta nueva para cambiarlo.');startingDraft.current=true;try{const d=await api<any>('/sale-drafts','POST',{customer_id:id,agent_id:agent,request_key:Crypto.randomUUID()});setDraft(d);setCustomer(id);if(!offlineReady&&!localFirst){const account=await api<any>('/accounts/'+id);setPriorDebt(account.balance_cents||0);}else setPriorDebt((customers.find(c=>c.id===id) as any)?.balance_cents||0);setPickCustomer(false);}finally{startingDraft.current=false;}}
+  function reset() {if(workspace){run(workspace.cancel);return;}setPriorEnabled(false);setPriorAmount('');setPriorReference('');setPriorDebt(0);setDraft(null);setHasInitial(false);setReference('');setMixed([{method:'cash',amount:'',reference:''}]);setCredit(false);setCart([]); setPay(''); setReceived(''); setView('catalog'); setQuery(''); setCustomer(''); setLimit(PAGE); }
   async function confirm() {
     if (confirming.current) return;
     if (!valid && !pending) throw new Error('Completa el cliente, las cantidades y el método de pago antes de confirmar.');
     confirming.current = true;
     try {
-      const body = pending || {prior_debt_payment:priorEnabled?{amount:String((priorCents||0)/100),method:priorMethod==='cash'?'cash':'electronic',platform_id:priorMethod==='cash'?undefined:priorMethod,reference:priorMethod==='cash'?undefined:priorReference}:undefined,draft_id:draft.id,agent_id:agent,cash_received:!credit&&method==='cash'&&receivedCents!==null?String(receivedCents/100):undefined,credit:method==='credit',initial_payment:method==='credit'&&hasInitial?String((initialCents||0)/100):undefined,reference:method==='electronic'?reference:undefined,payments:usesPaymentLines?mixed.map(p=>({method:p.method==='cash'?'cash':'electronic',platform_id:p.method==='cash'?null:p.method,reference:p.method==='cash'?undefined:p.reference,amount:String((moneyToCents(p.amount)||0)/100)})):undefined,session_id: session!.id, customer_id: customer, items: lines.map(l => ({product_id: l.product.id, quantity: quantityForApi(l.milli!), expected_price_cents: l.product.price_cents})), method, platform_id: method === 'electronic' ? pay : null, request_key: draft.id};
+      await workspace?.beforeConfirm();
+      const body = pending || {workspace_id:workspace?.id,prior_debt_payment:priorEnabled?{amount:String((priorCents||0)/100),method:priorMethod==='cash'?'cash':'electronic',platform_id:priorMethod==='cash'?undefined:priorMethod,reference:priorMethod==='cash'?undefined:priorReference}:undefined,draft_id:draft.id,agent_id:agent,cash_received:!credit&&method==='cash'&&receivedCents!==null?String(receivedCents/100):undefined,credit:method==='credit',initial_payment:method==='credit'&&hasInitial?String((initialCents||0)/100):undefined,reference:method==='electronic'?reference:undefined,payments:usesPaymentLines?mixed.map(p=>({method:p.method==='cash'?'cash':'electronic',platform_id:p.method==='cash'?null:p.method,reference:p.method==='cash'?undefined:p.reference,amount:String((moneyToCents(p.amount)||0)/100)})):undefined,session_id: session!.id, customer_id: customer, items: lines.map(l => ({product_id: l.product.id, quantity: quantityForApi(l.milli!), expected_price_cents: l.product.price_cents})), method, platform_id: method === 'electronic' ? pay : null, request_key: draft.id};
       // La referencia se guarda antes de enviar: si se cae la conexión, el reintento no duplica la venta.
-      await savePending(userId, body); setPending(body);
+      await savePending(pendingKey, body); setPending(body);
       let sale: Sale;
       try { sale = await api<Sale>('/sales', 'POST', body); }
       catch (e) {
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 408 && e.status !== 429) { await savePending(userId, null); setPending(null); if (e.status === 409) void refresh().catch(() => undefined); }
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 408 && e.status !== 429) { await savePending(pendingKey, null); setPending(null); if (e.status === 409) void refresh().catch(() => undefined); }
         throw e;
       }
-      await savePending(userId, null); setPending(null);
+      await savePending(pendingKey, null); setPending(null);
       setDone({sale, change: method === 'cash' && receivedCents !== null ? (sale.snapshot.cash_change_cents??receivedCents - sale.total_cents) : null});
+      if(workspace){await workspace.complete(sale);await refresh();return;}
       reset(); await refresh();
     } finally { confirming.current = false; }
   }
@@ -167,7 +173,7 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   // ── Venta cuya confirmación quedó en el aire (sin conexión): solo se puede reintentar con la misma referencia.
   if (pending) return <Page>
     <Banner tone="orange" title="Hay una venta sin confirmar" text="Se perdió la conexión mientras se guardaba. No la registres otra vez: toca Reintentar y el sistema confirma o recupera la misma venta, sin duplicarla."/>
-    <Card><Text style={styles.small}>Referencia: {String(pending.request_key)}</Text><Button title="Reintentar confirmación" icon="refresh-cw" size="lg" loading={busy} onPress={() => run(confirm, 'Venta confirmada')}/></Card>
+    <Card><Text style={styles.small}>Venta conservada para reintentar sin duplicar cobros.</Text><Button title="Reintentar confirmación" icon="refresh-cw" size="lg" loading={busy} onPress={() => run(confirm, 'Venta confirmada')}/></Card>
   </Page>;
 
   if(!route)return <Page><Banner text="El administrador debe asignarte una ruta para vender."/></Page>;
@@ -239,16 +245,12 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
           {method === 'electronic' && <View style={styles.fieldErrorRow}><Feather name="info" size={14} color={colors.muted}/><Text style={[styles.small, {flex: 1}]}>Verifica que el pago aparezca en la cuenta antes de confirmar.</Text></View>}
           {!method && <Text style={styles.small}>Elige cómo paga el cliente.</Text>}
         </Card>
-        {!offlineReady&&priorDebt>0&&<Card><InfoRow label="Crédito anterior" value={cop(priorDebt)}/><View style={styles.row}><Text style={styles.label}>Abonar al crédito anterior</Text><Switch value={priorEnabled} onValueChange={setPriorEnabled} accessibilityLabel="Abonar al crédito anterior"/></View>{priorEnabled&&<><Field label="Abono al crédito anterior" value={priorAmount} onChange={setPriorAmount} kind="decimal"/><SearchSelect label="Medio del abono anterior" items={[{id:'cash',name:'Efectivo'},...platforms.filter(p=>p.active)]} value={priorMethod} onChange={setPriorMethod}/>{priorMethod!=='cash'&&<Field label="Referencia del abono anterior" value={priorReference} onChange={setPriorReference} required/>}<Text style={styles.small}>Este cobro es adicional al pago de la compra actual; se registra como abono, sin aumentar las ventas.</Text></>}</Card>}
+        {!offlineReady&&!localFirst&&priorDebt>0&&<Card><InfoRow label="Crédito anterior" value={cop(priorDebt)}/><View style={styles.row}><Text style={styles.label}>Abonar al crédito anterior</Text><Switch value={priorEnabled} onValueChange={setPriorEnabled} accessibilityLabel="Abonar al crédito anterior"/></View>{priorEnabled&&<><Field label="Abono al crédito anterior" value={priorAmount} onChange={setPriorAmount} kind="decimal"/><SearchSelect label="Medio del abono anterior" items={[{id:'cash',name:'Efectivo'},...platforms.filter(p=>p.active)]} value={priorMethod} onChange={setPriorMethod}/>{priorMethod!=='cash'&&<Field label="Referencia del abono anterior" value={priorReference} onChange={setPriorReference} required/>}<Text style={styles.small}>Este cobro es adicional al pago de la compra actual; se registra como abono, sin aumentar las ventas.</Text></>}</Card>}
         <Text style={[styles.small, {textAlign: 'center'}]}>Al confirmar, el sistema verifica precios, existencias y caja, y genera el comprobante.</Text>
       </> : <>
         {draft?<View testID="sale-party-compact" style={[styles.row,{gap:8,paddingVertical:2}]}><View style={{flex:1}}><Text numberOfLines={1} style={[styles.body,{fontWeight:'700'}]}>{selectedCustomer?.name}</Text><Text numberOfLines={1} style={styles.small}>{agents.find(a=>a.id===agent)?.name} · {customerType==='wholesale'?'Mayorista':'Normal'}</Text></View><IconButton icon="edit-2" label="Cambiar vendedor o cliente iniciando otra venta" onPress={()=>setClearCart(true)}/></View>:<>
-        {route&&<View style={[styles.row, {justifyContent: 'flex-start', gap: 6}]}><Feather name="map-pin" size={14} color={colors.muted}/><Text numberOfLines={2} style={[styles.small, {flex: 1}]}>Ruta {route.name} · {offlineReady?'Ventas guardadas en la terminal y sincronización automática':'Confirma con conexión o prepara el modo sin internet'}</Text></View>}
-        {offlineEnabled&&<View style={{gap:8}}>
-          {offlineReady&&<Text style={styles.small}>Sin internet puedes vender en efectivo o a crédito con abono en efectivo. Los pagos electrónicos, abonos de cartera, gastos y cierres requieren conexión. Sincroniza y finaliza este modo antes de cambiar entregas o cerrar la ruta.</Text>}
-          <Button title={offlineReady?'Sincronizar y finalizar modo sin internet':'Preparar ventas sin internet'} icon={offlineReady?'refresh-cw':'download'} variant="outline" disabled={busy||!!draft||cart.length>0} onPress={()=>run(async()=>{await api(offlineReady?'/offline-route/release':'/offline-route/prepare','POST',offlineReady?{}:{session_id:session!.id});await refresh();setAgents(await api<Agent[]>('/agents'));},offlineReady?'Ventas sincronizadas; inventario liberado':'Terminal lista para vender sin internet')}/>
-          {!offlineReady&&<Text style={styles.small}>Con conexión y caja abierta, prepara el catálogo, clientes, vendedores y stock de tu ruta. Esa reserva será exclusiva de esta terminal hasta que finalices el modo.</Text>}
-        </View>}
+        {route&&<View style={[styles.row, {justifyContent: 'flex-start', gap: 6}]}><Feather name="map-pin" size={14} color={colors.muted}/><Text numberOfLines={2} style={[styles.small, {flex: 1}]}>Ruta {route.name} · {offlineReady?'Ventas guardadas en la terminal y sincronización automática':localFirst?'Guardado local y sincronización automática':'Confirma con conexión'}</Text></View>}
+        {localFirst&&<Banner tone="orange" text="Venta provisional: el stock y las referencias se validan al sincronizar. Si falta inventario, el administrador debe resolverla."/>}{offlineEnabled&&!localFirst&&<View style={{gap:8}}><Text style={styles.small}>{offlineReady?'Esta terminal tiene stock reservado para vender sin conexión. Las ventas se guardan aquí y se sincronizan automáticamente.':'Las ventas se guardan primero en este equipo. Necesitas conexión para confirmarlas; otra terminal puede mantener stock para trabajar sin internet.'}</Text>{offlineReady&&<Text style={styles.small}>Pagos electrónicos y abonos de cartera necesitan conexión. Al cerrar se comprueba la sincronización.</Text>}</View>}
         <SearchSelect label="1. Vendedor" items={agents} value={agent} disabled={!!draft} onChange={id=>{setAgent(id);setCustomer('');}}/>
         {!agents.length&&<Banner text="El administrador debe asociar vendedores a tu usuario."/>}
         {!!agent&&customerCard}
@@ -263,14 +265,14 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
           {visible.length === 0 && (cart.length===0||!!query.trim()) && <Empty icon="search" title={!query?'Busca un producto':products.length?'Sin resultados':'Aún no hay productos'} text={!query?'Escribe parte del nombre o lee el código de barras.':`No encontramos “${query}”. Revisa la escritura o prueba con otra palabra.`}/>}
           <View style={{gap: 8}}>
             {visible.slice(0, limit).map(p => {
-              const line = inCart(p.id), out = p.stock_milli === 0||p.price_cents<=0;
+              const line = inCart(p.id), out = (!localFirst&&p.stock_milli === 0)||p.price_cents<=0;
               return <Pressable key={p.id} testID={`product-${p.name}`} accessibilityRole="button" accessibilityLabel={`${p.name}, ${cop(p.price_cents)} por ${p.unit === 'kg' ? 'kilogramo' : 'unidad'}`} disabled={out} onPress={() => openQuantity(p)}
                 style={({pressed}) => [{flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.white, borderRadius: 12, borderWidth: line ? 2 : 1, borderColor: line ? colors.accent : colors.line, paddingVertical: 10, paddingLeft: 14, paddingRight: 10, minHeight: 64}, pressed && {backgroundColor: colors.subtle}, out && {opacity: 0.55}]}>
                 <View style={{flex: 1, gap: 3}}>
                   <Text numberOfLines={2} style={{fontSize: 16, fontWeight: "700", color: colors.ink}}>{p.name}</Text>
                   <View style={[styles.row, {justifyContent: 'flex-start', gap: 6, flexWrap: 'wrap'}]}>
                     <Text style={[styles.money, {fontSize: 15}]}>{p.price_cents?cop(p.price_cents):'Precio sin configurar'}<Text style={styles.small}> / {p.unit === 'kg' ? 'kg' : 'und'}</Text></Text>
-                    {p.stock_milli !== null && <Text style={[styles.small, {color: out ? colors.red : p.stock_milli <= (p.unit === 'kg' ? 2000 : 5000) ? colors.orange : colors.muted}]}>{out ? 'Agotado' : `Quedan ${quantityLabel(p.stock_milli, p.unit)}`}</Text>}
+                    {p.stock_milli !== null && <Text style={[styles.small, {color: out ? colors.red : p.stock_milli <= (p.unit === 'kg' ? 2000 : 5000) ? colors.orange : colors.muted}]}>{localFirst?'Stock se valida al sincronizar':out ? 'Agotado' : `Quedan ${quantityLabel(p.stock_milli, p.unit)}`} </Text>}
                   </View>
                   {!!p.codes?.length && <Text numberOfLines={1} style={[styles.small, {fontSize: 12}]}>{p.codes.map(c=>c.code).join(' · ')}</Text>}
                   {line && <Badge text={`En la venta: ${line.milli ? quantityLabel(line.milli, p.unit) : line.quantity}`} icon="check" tone="accent"/>}

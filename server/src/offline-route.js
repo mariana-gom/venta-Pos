@@ -16,7 +16,7 @@ export function prepareOfflineRoute(db,user,deviceId,sessionId,catalogFactory){r
  if(db.prepare("SELECT 1 FROM offline_route_reservations WHERE device_id=? AND state<>'released'").get(deviceId))fail(409,'La terminal ya tiene una ruta reservada.');
  const catalog=catalogFactory(),key=id();
  catalog.customers=catalog.customers.filter(c=>c.route_id===route.id||c.routes?.some(r=>r.id===route.id)).map(c=>({...c,balance_cents:customerBalance(db,c.id)}));
- const payload={...catalog,sales_policy:'route-offline-v1',agents:agentsFor(db,user),session:{...session,...totals(db,session.id)},opening_id:currentOpening(db,route.id)?.id,reservation_id:key,reservation_day:dayOf(now()),reservation_sequence:catalog.ack_sequence,receipt_ranges:reserveReceipts(db,deviceId)};
+ const payload={...catalog,sales_policy:'route-offline-v1',unverified_stock:false,agents:agentsFor(db,user),session:{...session,...totals(db,session.id)},opening_id:currentOpening(db,route.id)?.id,reservation_id:key,reservation_day:dayOf(now()),reservation_sequence:catalog.ack_sequence,receipt_ranges:reserveReceipts(db,deviceId)};
  payload.version=digest(JSON.stringify(payload));
  db.prepare('INSERT INTO offline_route_reservations VALUES (?,?,?,?,?,?,?,?,?,?)').run(key,deviceId,user.id,route.id,session.id,payload.reservation_day,now(),null,JSON.stringify(payload),'active');
  audit(db,user.id,'route.offline.prepare',key,{route_id:route.id,device_id:deviceId,session_id:session.id});return activeReservation(db,user,deviceId);
@@ -46,3 +46,5 @@ export function ingestRouteSale(db,user,deviceId,event){
  db.prepare("UPDATE offline_route_reservations SET state='active' WHERE id=?").run(r.id);
  return {id:sale.id,total_cents:sale.total_cents,cloud_number:sale.number,receipt_number:sale.snapshot.receipt_number};
 }
+
+export function ensureReservedDraft(db,user,deviceId,input){const r=activeReservation(db,user,deviceId);if(!r)return;const c=JSON.parse(r.payload),client=c.customers.find(x=>x.id===input.customer_id&&x.active),agent=c.agents.find(x=>x.id===input.agent_id);if(!client||!agent)fail(403,'Cliente o vendedor fuera de la reserva.');const prices={};for(const p of c.products.filter(x=>x.active))prices[p.id]={price_cents:client.customer_type==='wholesale'?p.wholesale_price_cents:p.price_cents,unit:p.unit};if(!db.prepare('SELECT 1 FROM sale_drafts WHERE id=?').get(input.draft_id))db.prepare('INSERT INTO sale_drafts VALUES(?,?,?,?,?,?,?,?,?)').run(input.draft_id,user.id,agent.id,client.id,r.route_id,client.customer_type||'normal',JSON.stringify(prices),digest(JSON.stringify({customer_id:client.id,agent_id:agent.id})),now());}

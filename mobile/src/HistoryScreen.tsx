@@ -47,6 +47,7 @@ export function HistoryScreen({user, settings, run, busy, initialSale, initialCl
     const result = await api<SalesPage>('/sales?' + params);
     setPage(result); setList(current => next === 1 ? result.sales : [...current, ...result.sales]);
   }
+  useEffect(()=>{if(!sale?.provisional)return;let live=true;const timer=setInterval(()=>{void api<Sale>('/sales/'+sale.id).then(s=>{if(live&&!s.provisional)setSale(s);}).catch(()=>{});},3000);return()=>{live=false;clearInterval(timer);};},[sale?.id,sale?.provisional]);
   const previousDay=useRef(today);
   useEffect(()=>{if(previousDay.current!==today&&!admin){setSale(null);setReceipt(false);setPage(null);setList([]);}previousDay.current=today;},[today]);
   useEffect(() => { if (tab === 'sales' && !rangeError) run(() => load(1)); }, [tab, range.from, range.to, method, customer, seller, activeSession]);
@@ -213,6 +214,10 @@ export function HistoryScreen({user, settings, run, busy, initialSale, initialCl
             <View style={{flex: 1, gap: 2}}>
               <Text style={{fontSize: 16, fontWeight: '700', color: colors.ink}}>Venta {saleNumber(s)}</Text>
               <Text numberOfLines={1} style={styles.small}>{time(s.created_at)} · {s.snapshot.customer_name}{admin ? ` · ${s.snapshot.seller_name}` : ''}</Text>
+              <Text style={styles.small}>{s.snapshot.credit?'Venta a crédito':'Venta de contado'} · Total {cop(s.total_cents)}</Text>
+              {s.snapshot.credit&&<Text style={styles.small}>{(s.snapshot.initial_paid_cents||0)>0?'Pago inicial: '+cop(s.snapshot.initial_paid_cents||0):'Sin pago inicial'}</Text>}
+              {(s.payments||[]).map((p,n)=><Text key={n} style={styles.small}>{p.method==='cash'?'Efectivo':p.platform_name||'Electrónico'}: {cop(p.amount_cents)}</Text>)}
+              {s.snapshot.credit&&<Text style={[styles.small,{fontWeight:'700'}]}>Saldo pendiente: {cop(s.balance_cents||0)}</Text>}
             </View>
             <View style={{alignItems: 'flex-end', gap: 4}}><Text style={[styles.money, {fontSize: 15}]}>{cop(s.total_cents)}</Text>{s.state==='ANULADA'&&<Badge text="ANULADA" tone="orange"/>}<Badge text={methodName(s)} tone="gray"/></View>
           </Pressable>)}

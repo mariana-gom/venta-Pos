@@ -41,10 +41,12 @@ function migrate(db) {
    ALTER TABLE daily_closures_cycles RENAME TO daily_closures;`);
   for(const t of triggers)db.exec(t.sql);
  });
+ db.exec(readFileSync(new URL('./sale-workspaces-schema.sql', import.meta.url), 'utf8'));
  db.exec(readFileSync(new URL('./cash-route-schema.sql', import.meta.url), 'utf8'));
  db.exec(readFileSync(new URL('./offline-route-schema.sql', import.meta.url), 'utf8'));
  db.exec(readFileSync(new URL('./route-cycle-schema.sql', import.meta.url), 'utf8'));
  migrateRouteCycles(db);
+ db.exec(readFileSync(new URL('./pending-sales-schema.sql', import.meta.url), 'utf8'));
  db.exec(readFileSync(new URL('./expense-evidence-schema.sql', import.meta.url), 'utf8'));
 
  // Import only real references already saved in legacy sale snapshots; never invent missing values.

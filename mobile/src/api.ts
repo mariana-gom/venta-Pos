@@ -1,3 +1,4 @@
+import {invoiceFilename} from '../../server/src/document-name';
 import * as SecureStore from 'expo-secure-store';
 import {Platform} from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -7,11 +8,14 @@ import {printerConfig,stopReceiver} from './printing/printer';
 let token='';
 export {API_URL,ApiError} from './transport';
 import {API_URL,ApiError,remote} from './transport';
-import {activateLocal,restoreLocal,forgetLocal,localRequest,localDocument,offlineEnabled,syncNow,readDraftRequest,saveDraftRequest,cacheLegacySale,cachedPrintRecord} from './offline/runtime';
+import {activateLocal,restoreLocal,forgetLocal,localRequest,autoPrepareSession,localDocument,offlineEnabled,syncNow,readDraftRequest,saveDraftRequest,cacheLegacySale,cachedPrintRecord} from './offline/runtime';
 let currentUser:User|null=null;
 export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
  if(offlineEnabled&&currentUser){const local=await localRequest(currentUser,path,method,body);if(local.handled)return local.value as T;}
- const result=await remote<T>(path,method,body,token);
+ const outboxKey=Platform.OS==='web'&&currentUser&&path==='/sales'&&method==='POST'?'pos-sale-outbox-'+currentUser.id+'-'+(body as any).request_key:'';
+ if(outboxKey)localStorage.setItem(outboxKey,JSON.stringify(body));
+ let result:T;try{result=await remote<T>(path,method,body,token);if(outboxKey)localStorage.removeItem(outboxKey);}catch(e){if(outboxKey&&e instanceof ApiError&&e.status>=400&&e.status<500&&![401,408,429].includes(e.status))localStorage.removeItem(outboxKey);throw e;}
+ if(offlineEnabled&&currentUser&&((path==='/cash-sessions'&&method==='GET')||(path==='/cash-sessions'&&method==='POST'))){const sessions=Array.isArray(result)?result:[result];const session=sessions.find((x:any)=>x.opened_by===currentUser?.id&&x.state==='open');if(session)await autoPrepareSession(currentUser,(session as any).id);}
  if(offlineEnabled&&path==='/settings'&&method==='GET')return {...result,paper_width:(await printerConfig())?.width||58} as T;
  if(offlineEnabled&&method==='POST'&&path==='/sales')await cacheLegacySale(result);
  if(offlineEnabled&&method!=='GET')await syncNow();
@@ -39,9 +43,9 @@ export async function signOut(){if(offlineEnabled){try{await remote('/auth/logou
 /** Descarga el PDF guardado de la venta/cierre (nunca se recalcula) y lo abre, comparte o imprime. */
 export async function documentAction(path:string,width:58|80,action:'share'|'print'|'open'){
  if(action==='print')action='share';
- if(offlineEnabled&&path.startsWith('/sales/')){const local=await cachedPrintRecord(path);if(local&&(local.sync_status==='pending'||local.reservation_id)){await localDocument(path,width,action);return;}}
+ if(offlineEnabled&&path.startsWith('/sales/')){const local=await cachedPrintRecord(path);if(local&&(local.provisional||local.sync_status==='pending'||local.reservation_id)){await localDocument(path,width,action);return;}}
  // Account statements and new route documents are rendered by the server.
- const url=`${API_URL}/api${path}/pdf?width=${width}`;const name=`comprobante-${new Date().toISOString().slice(0,10)}-${width}mm.pdf`;
+ const url=`${API_URL}/api${path}/pdf?width=${width}`;const name=path.startsWith('/sales/')?invoiceFilename(await api(path)):`comprobante-${new Date().toISOString().slice(0,10)}-${width}mm.pdf`;
  if(Platform.OS==='web'){
   const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`}});if(!response.ok)throw new ApiError('No se pudo descargar el comprobante. Inténtalo nuevamente.',response.status,`HTTP ${response.status} · GET ${path}/pdf`);
   const blob=await response.blob();
@@ -90,3 +94,5 @@ export async function evidenceImage(id:string,size:'thumbnail'|'image'):Promise<
  if(Platform.OS!=='web'){const uri=FileSystem.cacheDirectory+'evidence-'+id+'-'+size+'.jpg';const r=await FileSystem.downloadAsync(url,uri,{headers:{Authorization:'Bearer '+token}});if(r.status!==200)throw new ApiError('No se pudo consultar la evidencia.',r.status);return r.uri;}
  const r=await fetch(url,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw new ApiError('No se pudo consultar la evidencia.',r.status);return URL.createObjectURL(await r.blob());
 }
+
+export function startWebSalesSync(refresh:()=>Promise<void>){if(Platform.OS!=='web')return ()=>{};let running=false;const send=async()=>{if(running||!currentUser||!navigator.onLine)return;running=true;try{const prefix='pos-sale-outbox-'+currentUser.id+'-';for(const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))){const text=localStorage.getItem(key);if(!text)continue;try{const sale=await remote<any>('/sales','POST',JSON.parse(text),token);localStorage.removeItem(key);window.dispatchEvent(new CustomEvent('pos-sale-synced',{detail:sale}));await refresh();}catch{break;}}}finally{running=false;}};const online=()=>{void send();};window.addEventListener('online',online);const timer=setInterval(online,15000);online();return()=>{window.removeEventListener('online',online);clearInterval(timer);};}

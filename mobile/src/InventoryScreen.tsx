@@ -14,7 +14,7 @@ export function InventoryScreen({user,products,run,busy,refresh,onBack}:{user:Us
  const admin=user.role==='admin';
  const [view,setView]=useState<View_>('stock'),[routes,setRoutes]=useState<any[]>([]),[route,setRoute]=useState(''),[inventory,setInventory]=useState<any>({stock:[],movements:[]}),[deliveries,setDeliveries]=useState<any[]>([]),[users,setUsers]=useState<any[]>([]),[groups,setGroups]=useState<any[]>([]);
  // Entrega
- const [query,setQuery]=useState(''),[cart,setCart]=useState<{product:Product;quantity:string}[]>([]),[note,setNote]=useState(''),[pending,setPending]=useState<any>(null),[review,setReview]=useState(false);const lock=useRef(false);
+ const [query,setQuery]=useState(''),[cart,setCart]=useState<{product:Product;quantity:string}[]>([]),[note,setNote]=useState(''),[pending,setPending]=useState<any>(null),[review,setReview]=useState(false);const lock=useRef(false),stockRequest=useRef(0);
  // Ajuste (estado propio: el motivo no se mezcla con las observaciones de la entrega)
  const [group,setGroup]=useState(''),[qty,setQty]=useState(''),[reason,setReason]=useState('');
  // Grupos compartidos
@@ -22,8 +22,8 @@ export function InventoryScreen({user,products,run,busy,refresh,onBack}:{user:Us
  const [cycle,setCycle]=useState<any>(null),[deleting,setDeleting]=useState<any>(null);
  const [history,setHistory]=useState(false),[moves,setMoves]=useState(MOVES);
  async function load(){const r=await api<any[]>('/route-cycles');setRoutes(r);if(!route&&r.length)setRoute(r[0].id);setGroups(await api('/inventory-groups'));const draft=await readPending(user.id+'-delivery');setPending(draft);if(draft){setRoute(String(draft.route_id));setView('delivery');}}
- async function stock(){if(!route)return;const [i,d,c]=await Promise.all([api('/inventory?route_id='+route),api<any[]>('/deliveries?route_id='+route),api('/route-cycles/'+route+'/summary')]);setInventory(i);setDeliveries(d);setCycle(c);if(admin)setUsers(await api('/routes/'+route+'/users'));}
- useEffect(()=>{run(load);},[]);useEffect(()=>{setCart([]);setMoves(MOVES);run(stock);},[route]);
+ async function stock(){const request=++stockRequest.current;if(!route)return;const [i,d,c]=await Promise.all([api('/inventory?route_id='+route),api<any[]>('/deliveries?route_id='+route),api('/route-cycles/'+route+'/summary')]);if(request!==stockRequest.current)return;setInventory(i);setDeliveries(d);setCycle(c);if(admin)setUsers(await api('/routes/'+route+'/users'));}
+ useEffect(()=>{run(load);},[]);useEffect(()=>{setInventory({stock:[],movements:[]});setDeliveries([]);setCycle(null);setCart([]);setMoves(MOVES);run(stock);},[route]);
  async function confirm(){if(lock.current)return;lock.current=true;try{const body=pending||{route_id:route,opening_id:cycle?.opening?.id,items:cart.map(c=>({product_id:c.product.id,quantity:quantityForApi(parseQuantity(c.quantity,c.product.unit)!)})),note:note.trim()||'Entrega diaria',request_key:Crypto.randomUUID()};await savePending(user.id+'-delivery',body);setPending(body);try{await api('/deliveries','POST',body);}catch(e){if(e instanceof ApiError&&[400,403,404,409].includes(e.status)){await savePending(user.id+'-delivery',null);setPending(null);}throw e;}await savePending(user.id+'-delivery',null);setPending(null);setCart([]);setNote('');await load();await stock();await refresh();}finally{lock.current=false;}}
  const routeName=routes.find(r=>r.id===route)?.name||'';
  const q=normalizeSearch(query),matches=q?products.filter(p=>p.active&&!cycle?.delivered_products?.includes(p.id)&&(normalizeSearch(p.name).includes(q)||p.codes?.some(c=>normalizeSearch(c.code).includes(q)))).slice(0,30):[];

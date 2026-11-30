@@ -1,5 +1,10 @@
+import {receiveProvisional,ensureProvisionalDraft,confirmation,retryPending} from './pending-sales.js';
+import {currentOpening} from './route-cycles.js';
+import {agentsFor} from './business.js';
+import {customerBalance} from './commerce.js';
+import {saveWorkspace,workspaceSchema} from './sale-workspaces.js';
 import {schemas} from './validation.js';
-import {activeReservation,prepareOfflineRoute,releaseOfflineRoute,ingestRouteSale} from './offline-route.js';
+import {activeReservation,prepareOfflineRoute,releaseOfflineRoute,ingestRouteSale,ensureReservedDraft} from './offline-route.js';
 import {dataGeneration,requireGeneration} from './data-generation.js';
 import {customerView} from './business.js';
 import {claimReceipt} from './receipt-numbers.js';
@@ -8,7 +13,7 @@ import {randomBytes} from 'node:crypto';
 import {z} from 'zod';
 import {digest,authenticate,admin,publicUser} from './auth.js';
 import {id,now,transaction,audit} from './db.js';
-import {fail,sessionFor,totals,saleDetail,closeSession,closureDetail} from './service.js';
+import {recordSale,fail,sessionFor,totals,saleDetail,closeSession,closureDetail} from './service.js';
 import {subtotal} from './money.js';
 
 const uuid=z.string().uuid();
@@ -16,6 +21,7 @@ const amount=z.number().int().min(0).max(100_000_000_000);
 const text=(max=120)=>z.string().trim().min(1).max(max);
 const base={id:uuid,sequence:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),created_at:z.iso.datetime()};
 export const eventSchema=z.discriminatedUnion('type',[
+ z.object({...base,type:z.literal('route.submit'),data:z.object({catalog_version:z.string().length(64),input:schemas.sale})}),
  z.object({...base,type:z.literal('route.sale'),data:z.object({reservation_id:uuid,catalog_version:z.string().length(64),receipt_sequence:z.number().int().positive(),input:schemas.sale})}),
  z.object({...base,type:z.literal('customer.create'),data:z.object({name:text(),city:text(100)})}),
  z.object({...base,type:z.literal('cash.open'),data:z.object({opening_cents:amount})}),
@@ -47,12 +53,14 @@ export function catalogFor(db,user,deviceId){
  return transaction(db,()=>{
   const reserved=activeReservation(db,user,deviceId);
   if(reserved)return {...JSON.parse(reserved.payload),session:{...sessionFor(db,user,reserved.session_id),...totals(db,reserved.session_id)},session_ack_sequence:db.prepare('SELECT last_sequence FROM sync_devices WHERE id=?').get(deviceId).last_sequence,user,ack_sequence:db.prepare('SELECT last_sequence FROM sync_devices WHERE id=?').get(deviceId).last_sequence,server_time:now()};
-  const payload={generation:dataGeneration(db),sales_policy:'route-v2',settings:db.prepare('SELECT * FROM settings WHERE id=1').get(),route:routeFor(db,user),products:productsFor(db,user,true),platforms:db.prepare('SELECT * FROM platforms ORDER BY id').all()};
+  const route=routeFor(db,user),opening=route&&currentOpening(db,route.id),session=route&&db.prepare("SELECT * FROM cash_sessions WHERE opened_by=? AND state='open' ORDER BY opened_at DESC LIMIT 1").get(user.id);
+  const customers=db.prepare('SELECT * FROM customers WHERE active=1 ORDER BY name').all().filter(c=>route&&db.prepare('SELECT 1 FROM customer_routes WHERE customer_id=? AND route_id=?').get(c.id,route.id)).map(c=>({...customerView(db,c),balance_cents:customerBalance(db,c.id)}));
+  const payload={generation:dataGeneration(db),sales_policy:opening&&session?'route-local-first-v3':'route-v2',unverified_stock:!!(opening&&session),user_id:user.id,opening_id:opening?.id||null,opened_at:opening?.created_at||null,session:session?{...session,...totals(db,session.id)}:null,agents:agentsFor(db,user),customers,settings:db.prepare('SELECT * FROM settings WHERE id=1').get(),route,products:productsFor(db,{...user,role:'admin'},true).filter(p=>!opening||!session||p.active),platforms:db.prepare('SELECT * FROM platforms ORDER BY id').all()};
   const serialized=canonical(payload),version=digest(serialized);
   db.prepare('INSERT OR IGNORE INTO catalog_versions VALUES (?,?,?)').run(version,serialized,now());
   db.prepare('INSERT OR IGNORE INTO device_catalogs VALUES (?,?)').run(deviceId,version);
   db.prepare('UPDATE sync_devices SET last_seen_at=? WHERE id=?').run(now(),deviceId);
-  return {...payload,receipt_ranges:[],version,user,customers:db.prepare('SELECT * FROM customers ORDER BY name').all().map(c=>customerView(db,c)).filter(c=>user.role==='admin'||(routeFor(db,user)&&db.prepare('SELECT 1 FROM customer_routes WHERE customer_id=? AND route_id=?').get(c.id,routeFor(db,user).id))),ack_sequence:db.prepare('SELECT last_sequence FROM sync_devices WHERE id=?').get(deviceId).last_sequence,server_time:now()};
+  return {...payload,receipt_ranges:[],version,user,ack_sequence:db.prepare('SELECT last_sequence FROM sync_devices WHERE id=?').get(deviceId).last_sequence,server_time:now()};
  });
 }
 export function ingestEvent(db,user,deviceId,raw){
@@ -80,6 +88,7 @@ export function ingestEvent(db,user,deviceId,raw){
 }
 function applyEvent(db,user,deviceId,event){
  const d=event.data;
+ if(event.type==='route.submit')return receiveProvisional(db,user,deviceId,event);
  if(event.type==='route.sale')return ingestRouteSale(db,user,deviceId,event);
  if(event.type==='sale.create'&&routeFor(db,user))fail(409,'Las ventas por ruta requieren confirmación en línea para proteger el inventario compartido.');
  if(event.type==='customer.create'){
@@ -145,6 +154,8 @@ function applyEvent(db,user,deviceId,event){
 }
 export function mountSync(app,db){
  const auth=authenticateDevice(db);
+ app.put('/api/sync/workspaces/:id',auth,(req,res)=>{const {catalog_version,...raw}=req.body,body=workspaceSchema.parse(raw);uuid.parse(req.params.id);let provisional=false;if(catalog_version){const cached=db.prepare('SELECT c.payload FROM catalog_versions c JOIN device_catalogs d ON d.version=c.id WHERE c.id=? AND d.device_id=?').get(catalog_version,req.deviceId);if(!cached)fail(403,'Catálogo no autorizado.');const c=JSON.parse(cached.payload);if(c.user_id!==req.user.id||c.opening_id!==body.opening_id)fail(403,'Apertura o usuario incorrectos.');if(body.draft_id)ensureProvisionalDraft(db,req.user,{draft_id:body.draft_id,customer_id:body.payload.ui.customer,agent_id:body.payload.ui.agent},c,now());provisional=true;}else if(body.draft_id)ensureReservedDraft(db,req.user,req.deviceId,{draft_id:body.draft_id,customer_id:body.payload.ui.customer,agent_id:body.payload.ui.agent});res.json(saveWorkspace(db,req.user,req.params.id,body,provisional));});
+ app.get('/api/sync/submissions',auth,(req,res)=>{const routes=db.prepare("SELECT DISTINCT route_id FROM pending_route_sales WHERE actor_id=? AND device_id=? AND state='awaiting_stock'").all(req.user.id,req.deviceId);for(const r of routes)retryPending(db,r.route_id,req.user.id);res.json(db.prepare('SELECT * FROM pending_route_sales WHERE actor_id=? AND device_id=? ORDER BY received_at DESC LIMIT 500').all(req.user.id,req.deviceId).map(r=>confirmation(db,r)));});
  app.post('/api/sync/route/prepare',auth,(req,res)=>{const d=z.object({session_id:uuid}).strict().parse(req.body);prepareOfflineRoute(db,req.user,req.deviceId,d.session_id,()=>catalogFor(db,req.user,req.deviceId));res.json(catalogFor(db,req.user,req.deviceId));});
  app.post('/api/sync/route/release',auth,(req,res)=>{const d=z.object({sequence:z.number().int().nonnegative()}).strict().parse(req.body);res.json(releaseOfflineRoute(db,req.user,req.deviceId,d.sequence));});
  app.get('/api/sync/catalog',auth,(req,res)=>res.json(catalogFor(db,req.user,req.deviceId)));

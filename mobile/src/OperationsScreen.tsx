@@ -100,7 +100,7 @@ export function OperationsScreen({user,customers,session,run,busy,refresh,onBack
    <Card>
     <Range from={histFrom} to={histTo} setFrom={setHistFrom} setTo={setHistTo}/>
     <Segmented items={[{id:'',name:'Todos'},{id:'cash',name:'Efectivo'},{id:'electronic',name:'Electrónico'}]} value={histMethod} onChange={setHistMethod}/>
-    <Button title="Consultar recaudos" icon="search" disabled={busy} onPress={()=>run(async()=>{const p=new URLSearchParams(query(histFrom,histTo));p.set('include_initial','1');if(histMethod)p.set('method',histMethod);setHistory(await api('/collections?'+p));})}/>
+    <Button title="Consultar recaudos" icon="search" disabled={busy} onPress={()=>run(async()=>{const p=new URLSearchParams(query(histFrom,histTo));if(histMethod)p.set('method',histMethod);setHistory(await api('/collections?'+p));})}/>
    </Card>
    {history&&(history.length?<>
     <Text style={styles.small}>{history.length} {history.length===1?'recaudo':'recaudos'} · {cop(history.filter(c=>!c.reversed_at).reduce((n,c)=>n+c.amount_cents,0))} vigentes</Text>

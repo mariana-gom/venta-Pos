@@ -57,11 +57,12 @@ export class LocalStore {
  pending(){return this.db.all("SELECT * FROM local_events WHERE state!='sent' ORDER BY sequence").map(r=>({...r,event:JSON.parse(r.payload)}));}
  acknowledge(id,result){this.tx(()=>{
   const sale=this.get('sale',id);if(sale&&result.total_cents!==sale.total_cents)fail('El importe confirmado no coincide con el ticket local. Conserva la operación para revisión.');
+  if(result.sale)this.put('sale',{...result.sale,sync_status:'synced',local_request:sale?.local_request});
   this.db.run("UPDATE local_events SET state='sent',error=NULL,result=? WHERE id=?",JSON.stringify(result),id);
-  for(const kind of ['sale','closure','session']){const r=this.get(kind,id);if(r)this.put(kind,{...r,sync_status:'synced',cloud_number:result.cloud_number,sync_warnings:result.warnings||[],...(result.receipt_number?{snapshot:{...r.snapshot,receipt_number:result.receipt_number}}:{})});}
+  for(const kind of ['sale','closure','session']){const r=this.get(kind,id);if(r)this.put(kind,{...r,provisional:result.pending_state?result.pending_state!=='confirmed':r.provisional,sync_status:result.pending_state&&result.pending_state!=='confirmed'?result.pending_state:'synced',pending_reason:result.pending_reason,cloud_number:result.cloud_number,sync_warnings:result.warnings||[],...(result.receipt_number?{snapshot:{...r.snapshot,receipt_number:result.receipt_number}}:{})});}
  });}
  block(id,error){this.db.run("UPDATE local_events SET state='blocked',error=? WHERE id=?",error,id);}
- status(){const pending=this.pending();return {offline_ready:!!this.catalog?.reservation_id,device_id:this.deviceId,pending:pending.length,blocked:pending.filter(e=>e.state==='blocked').length,error:pending.find(e=>e.error)?.error||null,last_sync:this.meta('last_sync'),catalog_ready:!!this.catalog};}
+ status(){const pending=this.pending(),review=this.all('sale').filter(s=>s.provisional&&!['synced','rejected','pending'].includes(s.sync_status));return {local_first_ready:!!this.catalog?.unverified_stock,offline_ready:!!this.catalog?.reservation_id,device_id:this.deviceId,pending:pending.length+review.length,blocked:review.filter(s=>s.sync_status==='review').length+pending.filter(e=>e.state==='blocked').length,error:pending.find(e=>e.error)?.error||null,last_sync:this.meta('last_sync'),catalog_ready:!!this.catalog};}
  enqueue(user,type,data,operationId=this.uuid()){
   const sequence=(this.meta('sequence')||0)+1;
   const event={id:operationId,sequence,type,created_at:this.clock(),data};
@@ -70,7 +71,7 @@ export class LocalStore {
  }
  products(user){
   const catalog=this.catalog;if(!catalog)return [];
-  if(catalog.reservation_id&&catalog.user.id===user.id)return routeProducts(this);
+  if((catalog.reservation_id||catalog.unverified_stock)&&catalog.user.id===user.id)return routeProducts(this);
   const deductions=new Map();
   for(const row of this.db.all('SELECT payload FROM local_events WHERE sequence>?',catalog.ack_sequence)){
    const e=JSON.parse(row.payload);if(e.type==='sale.create')for(const i of e.data.items)deductions.set(i.product_id,(deductions.get(i.product_id)||0)+i.quantity_milli);
@@ -78,9 +79,9 @@ export class LocalStore {
   return catalog.products.filter(p=>user.role==='admin'||p.active).map(p=>({...p,stock_milli:p.stock_milli===null?null:p.stock_milli-(deductions.get(p.id)||0)}));
  }
  customers(){const map=new Map((this.catalog?.customers||[]).map(c=>[c.id,c]));for(const c of this.all('customer'))map.set(c.id,c);return [...map.values()].filter(c=>c.active!==0);}
- sales(user){return this.all('sale').filter(s=>user.role==='admin'||(s.seller_id===user.id&&new Date(Date.parse(s.created_at)-18000000).toISOString().slice(0,10)===new Date(Date.parse(this.clock())-18000000).toISOString().slice(0,10))).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.number-a.number);}
+ sales(user){return this.all('sale').filter(s=>!s.provisional&&(user.role==='admin'||(s.seller_id===user.id&&new Date(Date.parse(s.created_at)-18000000).toISOString().slice(0,10)===new Date(Date.parse(this.clock())-18000000).toISOString().slice(0,10)))).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.number-a.number);}
  totals(sessionId){
-  const sales=this.all('sale').filter(s=>s.session_id===sessionId),platforms=new Map();let cash=0,electronic=0;
+  const sales=this.all('sale').filter(s=>!s.provisional&&s.session_id===sessionId),platforms=new Map();let cash=0,electronic=0;
   for(const s of sales){const p=s.payments[0];if(p.method==='cash')cash+=s.total_cents;else{electronic+=s.total_cents;const key=p.platform_id;const prev=platforms.get(key)||{platform_id:key,platform_name:p.platform_name,amount:0};prev.amount+=s.total_cents;platforms.set(key,prev);}}
   return {sale_count:sales.length,cash_cents:cash,electronic_cents:electronic,total_cents:cash+electronic,platforms:[...platforms.values()]};
  }
@@ -88,7 +89,7 @@ export class LocalStore {
  session(user,id){const s=this.sessions(user).find(s=>s.id===id);if(!s)fail('Caja no encontrada en este dispositivo.');return s;}
  request(user,path,method='GET',body){
   const saved=this.get('profile',user.id);if(saved?.blocked)fail('El acceso del dispositivo fue revocado. Inicia sesión con conexión. Tus ventas están conservadas.');
-  if(this.catalog?.reservation_id){const result=routeRequest(this,user,path,method,body);if(result!==undefined)return result;if(method!=='GET'||!/^\/(settings|platforms|sales)(\?|\/|$)/.test(path))return undefined;}
+  if((this.catalog?.reservation_id||this.catalog?.unverified_stock)){const result=routeRequest(this,user,path,method,body);if(result!==undefined)return result;if(method!=='GET'||!/^\/(settings|platforms|sales)(\?|\/|$)/.test(path))return undefined;}
   const [route,query='']=path.split('?');
   if(method==='GET'){
    if(route==='/products')return this.products(user);

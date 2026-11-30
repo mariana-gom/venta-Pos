@@ -1,3 +1,5 @@
+import {invoiceFilename} from '../../../server/src/document-name';
+import * as FileSystem from 'expo-file-system/legacy';
 import {receiptLogo} from './logo';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -16,5 +18,6 @@ export async function outputLocalDocument(store:LocalStore,record:any,kind:'sale
  }
  const file=await Print.printToFileAsync({html:ticketHtml(record,kind,width,`data:image/png;base64,${await receiptLogo(kind)}`),width:width*72/25.4});
  if(!await Sharing.isAvailableAsync())throw new Error('El dispositivo no permite compartir documentos.');
- await Sharing.shareAsync(file.uri,{mimeType:'application/pdf',dialogTitle:action==='open'?'Abrir o guardar comprobante':'Compartir comprobante'});
+ const uri=kind==='sale'?FileSystem.cacheDirectory+invoiceFilename(record):file.uri;if(uri!==file.uri)await FileSystem.copyAsync({from:file.uri,to:uri});
+ await Sharing.shareAsync(uri,{mimeType:'application/pdf',dialogTitle:action==='open'?'Abrir o guardar comprobante':'Compartir comprobante'});
 }

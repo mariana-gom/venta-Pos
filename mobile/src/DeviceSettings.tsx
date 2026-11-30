@@ -12,8 +12,8 @@ export function syncSummary(status:SyncStatus):{text:string;tone:'green'|'orange
  if(status.running)return {text:'Sincronizando…',tone:'gray',icon:'refresh-cw'};
  if(status.pending&&status.error)return {text:`${status.pending} sin enviar · revisar`,tone:'orange',icon:'alert-triangle'};
  if(!status.online)return {text:status.pending?`Sin conexión · ${status.pending} en el equipo`:'Sin conexión',tone:'gray',icon:'wifi-off'};
- if(status.pending)return {text:`${status.pending} pendientes de enviar`,tone:'gray',icon:'upload-cloud'};
- return {text:'Sincronizado',tone:'green',icon:'check-circle'};
+ if(status.pending)return {text:`${status.pending} pendientes de validar`,tone:'gray',icon:'upload-cloud'};
+ return {text:'Todo sincronizado',tone:'green',icon:'check-circle'};
 }
 export function useSyncStatus(){
  const [status,setStatus]=useState(initial);

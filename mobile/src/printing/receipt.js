@@ -14,7 +14,7 @@ export function ticketLines(record,kind='sale',width=58){
  const pair=(a,b)=>{a=safe(a);b=safe(b);if(a.length+b.length+1<=columns)add(a+' '.repeat(columns-a.length-b.length)+b);else{add(a);if(b.length>columns)add(b);else lines.push(b.padStart(columns,' '));}};
  const rule=(char='-')=>add(char.repeat(columns));
  if(kind!=='sale')center(businessName(s.business_name));if(s.business_nit)center('NIT '+s.business_nit);if(s.business_address)center(s.business_address);if(s.business_city)center(s.business_city);if(s.business_phone&&!s.business_whatsapp)center('Tel. '+s.business_phone);
- rule();center(kind==='sale'?'COMPROBANTE DE VENTA':'CIERRE DE CAJA');
+ rule();center(kind==='sale'?(s.provisional?'VENTA PROVISIONAL':'COMPROBANTE DE VENTA'):'CIERRE DE CAJA');if(s.provisional){center('PENDIENTE DE VALIDACIÓN');center('DE STOCK Y PAGOS');}
  center(kind==='sale'?saleNumber(record):`C-${String(record.number).padStart(2,'0')}`);
  center(new Intl.DateTimeFormat('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'}).format(new Date(record.created_at)));rule();
  if(kind==='sale'){

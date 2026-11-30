@@ -1,3 +1,5 @@
+import {assertNoPending,retryPending} from './pending-sales.js';
+import {assertNoWorkspaces} from './sale-workspaces.js';
 import {currentOpening,deliveredProducts,cycleSummary,cycleAccess,openCycle} from './route-cycles.js';
 import {assertRouteNotReserved} from './offline-route.js';
 import {activeRouteClosure} from './route-state.js';
@@ -26,11 +28,12 @@ export function replaceDelivery(db,user,d){return transaction(db,()=>{
  if(db.prepare('SELECT active FROM inventory_group_status WHERE group_id=?').get(group)?.active===0)fail(409,'Grupo desactivado.');items.push({product_id:p.id,group_id:group,qty});}
  db.prepare('INSERT INTO delivery_batches VALUES (?,?,?,?,?,?,?)').run(batch,route.id,user.id,d.request_key,hash,at,d.note);
  for(const i of items){const stock=db.prepare('SELECT * FROM route_stock WHERE route_id=? AND group_id=?').get(route.id,i.group_id);if((stock?.available_milli||0)+i.qty>100_000_000_000)fail(400,'Inventario fuera de rango.');db.prepare('INSERT INTO route_stock VALUES (?,?,?,?) ON CONFLICT(route_id,group_id) DO UPDATE SET initial_milli=initial_milli+excluded.initial_milli,available_milli=available_milli+excluded.available_milli').run(route.id,i.group_id,i.qty,i.qty);db.prepare('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?,?)').run(id(),route.id,i.group_id,i.product_id,null,i.qty,'assign',user.id,d.note,at);db.prepare('INSERT INTO delivery_items VALUES (?,?,?)').run(batch,i.product_id,i.qty);}
- audit(db,user.id,'inventory.delivery.additional',batch,{...d,opening_id:opening.id});return db.prepare('SELECT * FROM delivery_batches WHERE id=?').get(batch);
+ retryPending(db,route.id);audit(db,user.id,'inventory.delivery.additional',batch,{...d,opening_id:opening.id});return db.prepare('SELECT * FROM delivery_batches WHERE id=?').get(batch);
  });}
 export function closeRoute(db,user,at=now(),options={}){return transaction(db,()=>{
  const route=options.route_id?db.prepare('SELECT * FROM routes WHERE id=? AND active=1').get(options.route_id):routeFor(db,user);if(route)cycleAccess(db,user,route.id);requireOpenRoute(db,route,at);assertRouteNotReserved(db,route.id);
  const opening=currentOpening(db,route.id);if(options.opening_id&&options.opening_id!==opening.id)fail(409,'La apertura cambió. Revisa el resumen antes de cerrar.');
+ assertNoPending(db,route.id);assertNoWorkspaces(db,opening.id);
  const inventory=cycleSummary(db,opening),key=id(),day=dayOf(at);if(options.review_key&&options.review_key!==inventory.review_key)fail(409,'El consolidado cambió. Actualiza y revisa el cierre nuevamente.');
  for(const g of inventory.groups){const actual=db.prepare('SELECT available_milli FROM route_stock WHERE route_id=? AND group_id=?').get(route.id,g.group_id)?.available_milli||0;if(actual!==g.final_milli)fail(409,'El inventario no coincide con sus movimientos. Revisa antes de cerrar.');}
  const snapshot={version:4,opening_id:opening.id,opened_at:opening.created_at,opened_by:opening.actor_name||'Saldo de transición',stock_movement_cursor:db.prepare('SELECT COALESCE(MAX(rowid),0) n FROM stock_movements').get().n,route:{...route},responsible:{id:user.id,name:user.name},day,closed_at:at,total_cents:inventory.total_cents,inventory};
