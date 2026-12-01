@@ -9,7 +9,7 @@ import {printerConfig,stopReceiver} from './printing/printer';
 let token='';
 export {API_URL,ApiError} from './transport';
 import {API_URL,ApiError,remote} from './transport';
-import {activateLocal,restoreLocal,forgetLocal,localRequest,autoPrepareSession,localDocument,offlineEnabled,syncNow,readDraftRequest,saveDraftRequest,cacheLegacySale,cachedPrintRecord} from './offline/runtime';
+import {activateLocal,restoreLocal,forgetLocal,localRequest,autoPrepareSession,localDocument,offlineEnabled,onlineOnly,syncNow,readDraftRequest,saveDraftRequest,cacheLegacySale,cachedPrintRecord} from './offline/runtime';
 let currentUser:User|null=null;
 export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
  try{return await performRequest<T>(path,method,body);}catch(e){throw annotateOperationError(e,path,method);}
@@ -26,7 +26,7 @@ async function performRequest<T>(path:string,method='GET',body?:unknown):Promise
  return result;
 }
 export async function restoreSession():Promise<User|null>{
- if(offlineEnabled){token=await SecureStore.getItemAsync('pos-token')||'';currentUser=await restoreLocal();return currentUser;}
+ if(offlineEnabled&&!onlineOnly){token=await SecureStore.getItemAsync('pos-token')||'';currentUser=await restoreLocal();return currentUser;}
  token=Platform.OS==='web'?(sessionStorage.getItem('pos-token')||''):(await SecureStore.getItemAsync('pos-token')||'');
  if(!token)return null;
  try{currentUser=await api<User>('/me');return currentUser;}catch(e){if(e instanceof ApiError&&e.status===401){await forgetSession();return null;}throw e;}
@@ -47,7 +47,7 @@ export async function signOut(){if(offlineEnabled){try{await remote('/auth/logou
 /** Descarga el PDF guardado de la venta/cierre (nunca se recalcula) y lo abre, comparte o imprime. */
 export async function documentAction(path:string,width:58|80,action:'share'|'print'|'open'){
  if(action==='print')action='share';
- if(offlineEnabled&&path.startsWith('/sales/')){const local=await cachedPrintRecord(path);if(local&&(local.provisional||local.sync_status==='pending'||local.reservation_id)){await localDocument(path,width,action);return;}}
+ if(offlineEnabled&&path.startsWith('/sales/')){const local=await cachedPrintRecord(path);if(local&&(local.provisional||local.sync_status==='pending'||local.reservation_id)){if(onlineOnly)await api('/me');await localDocument(path,width,action);return;}}
  // Account statements and new route documents are rendered by the server.
  const url=`${API_URL}/api${path}/pdf?width=${width}`;const name=path.startsWith('/sales/')?invoiceFilename(await api(path)):`comprobante-${new Date().toISOString().slice(0,10)}-${width}mm.pdf`;
  if(Platform.OS==='web'){

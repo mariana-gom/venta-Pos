@@ -1,5 +1,5 @@
 import {SaleWorkspaceContext,useDraftField} from './SaleWorkspace';
-import {offlineEnabled} from './offline/runtime';
+import {offlineEnabled,onlineOnly} from './offline/runtime';
 import {useSyncStatus} from './DeviceSettings';
 import {SearchSelect} from './SearchSelect';
 import React, {useContext,useEffect, useMemo, useRef, useState} from 'react';
@@ -23,7 +23,7 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   const pendingKey=workspace?userId+'-sale-'+workspace.id:userId;
   const keyboard=useKeyboardVisible(),scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sync=useSyncStatus();
-  const offlineReady=!!sync?.offline_ready,localFirst=!!sync?.local_first_ready;
+  const offlineReady=!onlineOnly&&!!sync?.offline_ready,localFirst=!onlineOnly&&!!sync?.local_first_ready;
   const [cart, setCart] = useDraftField<CartLine[]>('cart',[]), [query, setQuery] = useDraftField('query',''), [limit, setLimit] = useDraftField('limit',PAGE), [view, setView] = useDraftField<SaleView>('view','catalog');
   const [customer, setCustomer] = useDraftField('customer',''), [pickCustomer, setPickCustomer] = useState(false), [customerSearch, setCustomerSearch] = useDraftField('customerSearch',''), [newCustomer, setNewCustomer] = useState(false), [name, setName] = useDraftField('name',''), [city, setCity] = useDraftField('city','');
   const [draft,setDraft]=useDraftField<any>('draft',null),[hasInitial,setHasInitial]=useDraftField('hasInitial',false),[reference,setReference]=useDraftField('reference',''),[mixed,setMixed]=useDraftField<{method:string;amount:string;reference:string}[]>('mixed',[{method:'cash',amount:'',reference:''}]),[referenceErrors,setReferenceErrors]=useState<string[]>([]),[checkedRefs,setCheckedRefs]=useState('');
@@ -138,6 +138,8 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
 
   if (!ready) return <Page><Loading text="Recuperando ventas pendientes…"/></Page>;
 
+  if(onlineOnly&&sync?.online===false)return <Page><Banner title="Conexión a internet obligatoria" text="Conecta la terminal para continuar. Los borradores y las ventas anteriores se conservan; no se crearán ventas provisionales nuevas."/><Button title="Comprobar conexión" onPress={()=>run(refresh)}/></Page>;
+
   // ── Venta registrada
   if (done) {
     const {sale, change} = done, p = sale.payments?.[0];
@@ -249,8 +251,8 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
         <Text style={[styles.small, {textAlign: 'center'}]}>Al confirmar, el sistema verifica precios, existencias y caja, y genera el comprobante.</Text>
       </> : <>
         {draft?<View testID="sale-party-compact" style={[styles.row,{gap:8,paddingVertical:2}]}><View style={{flex:1}}><Text numberOfLines={1} style={[styles.body,{fontWeight:'700'}]}>{selectedCustomer?.name}</Text><Text numberOfLines={1} style={styles.small}>{agents.find(a=>a.id===agent)?.name} · {customerType==='wholesale'?'Mayorista':'Normal'}</Text></View><IconButton icon="edit-2" label="Cambiar vendedor o cliente iniciando otra venta" onPress={()=>setClearCart(true)}/></View>:<>
-        {route&&<View style={[styles.row, {justifyContent: 'flex-start', gap: 6}]}><Feather name="map-pin" size={14} color={colors.muted}/><Text numberOfLines={2} style={[styles.small, {flex: 1}]}>Ruta {route.name} · {offlineReady?'Ventas guardadas en la terminal y sincronización automática':localFirst?'Guardado local y sincronización automática':'Confirma con conexión'}</Text></View>}
-        {localFirst&&<Banner tone="orange" text="Venta provisional: el stock y las referencias se validan al sincronizar. Si falta inventario, el administrador debe resolverla."/>}{offlineEnabled&&!localFirst&&<View style={{gap:8}}><Text style={styles.small}>{offlineReady?'Esta terminal tiene stock reservado para vender sin conexión. Las ventas se guardan aquí y se sincronizan automáticamente.':'Las ventas se guardan primero en este equipo. Necesitas conexión para confirmarlas; otra terminal puede mantener stock para trabajar sin internet.'}</Text>{offlineReady&&<Text style={styles.small}>Pagos electrónicos y abonos de cartera necesitan conexión. Al cerrar se comprueba la sincronización.</Text>}</View>}
+        {onlineOnly&&<Text style={styles.small}>Conexión obligatoria: la venta se confirma y recibe su número P únicamente al guardarse en el servidor.</Text>}{route&&<View style={[styles.row, {justifyContent: 'flex-start', gap: 6}]}><Feather name="map-pin" size={14} color={colors.muted}/><Text numberOfLines={2} style={[styles.small, {flex: 1}]}>Ruta {route.name} · {offlineReady?'Ventas guardadas en la terminal y sincronización automática':localFirst?'Guardado local y sincronización automática':'Confirma con conexión'}</Text></View>}
+        {localFirst&&<Banner tone="orange" text="Venta provisional: el stock y las referencias se validan al sincronizar. Si falta inventario, el administrador debe resolverla."/>}{offlineEnabled&&!onlineOnly&&!localFirst&&<View style={{gap:8}}><Text style={styles.small}>{offlineReady?'Esta terminal tiene stock reservado para vender sin conexión. Las ventas se guardan aquí y se sincronizan automáticamente.':'Las ventas se guardan primero en este equipo. Necesitas conexión para confirmarlas; otra terminal puede mantener stock para trabajar sin internet.'}</Text>{offlineReady&&<Text style={styles.small}>Pagos electrónicos y abonos de cartera necesitan conexión. Al cerrar se comprueba la sincronización.</Text>}</View>}
         <SearchSelect label="1. Vendedor" items={agents} value={agent} disabled={!!draft} onChange={id=>{setAgent(id);setCustomer('');}}/>
         {!agents.length&&<Banner text="El administrador debe asociar vendedores a tu usuario."/>}
         {!!agent&&customerCard}

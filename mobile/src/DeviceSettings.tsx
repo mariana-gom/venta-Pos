@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Text,View} from 'react-native';
 import {Banner,Button,Card,Choice,Confirm,styles} from './ui';
-import {offlineEnabled,subscribeSync,syncNow,type SyncStatus} from './offline/runtime';
+import {offlineEnabled,onlineOnly,subscribeSync,syncNow,type SyncStatus} from './offline/runtime';
 import {pairedPrinters,printerConfig,savePrinter,testPrinter,printerAvailable,receiverStatus,startReceiver,stopReceiver,useInternalPrinter,type ReceiverStatus,type Printer,type PrinterConfig} from './printing/printer';
 import {api} from './api';
 import type {Run} from '../App';
@@ -13,7 +13,7 @@ export function syncSummary(status:SyncStatus):{text:string;tone:'green'|'orange
  if(status.pending&&status.error)return {text:`${status.pending} sin enviar · revisar`,tone:'orange',icon:'alert-triangle'};
  if(!status.online)return {text:status.pending?`Sin conexión · ${status.pending} en el equipo`:'Sin conexión',tone:'gray',icon:'wifi-off'};
  if(status.pending)return {text:`${status.pending} pendientes de validar`,tone:'gray',icon:'upload-cloud'};
- return {text:'Todo sincronizado',tone:'green',icon:'check-circle'};
+ return {text:onlineOnly?'Conectado · internet obligatorio':'Todo sincronizado',tone:'green',icon:'check-circle'};
 }
 export function useSyncStatus(){
  const [status,setStatus]=useState(initial);
@@ -31,7 +31,7 @@ export function DeviceSettings({run,busy}:{run:Run;busy:boolean}){
  return <>
   <Card>
    <Text style={styles.h2}>Datos de este dispositivo</Text>
-   <Text style={styles.body}>Las ventas y los tickets se guardan aquí antes de enviarse. Puedes vender e imprimir sin internet después del primer inicio de sesión con conexión.</Text>
+   <Text style={styles.body}>Esta versión requiere conexión con el servidor para registrar ventas y realizar operaciones. Los borradores locales no son ventas. Las operaciones pendientes de versiones anteriores se conservan para recuperarlas.</Text>
    <Text style={styles.small}>Equipo: {status.device_id?'Registrado':'Preparando…'}</Text>
    <Text style={styles.body}>{status.pending} operaciones pendientes · {status.blocked} requieren revisión</Text>
    <Text style={styles.small}>Última descarga: {status.last_sync?new Date(status.last_sync).toLocaleString('es-CO'):'Sin descargar'}</Text>
@@ -43,7 +43,7 @@ export function DeviceSettings({run,busy}:{run:Run;busy:boolean}){
   <Card>
    <Text style={styles.h2}>Impresión</Text>
    <Choice items={[{id:'bluetooth',name:'Impresora externa'},{id:'h10s',name:'Neotek por Bluetooth'},...(receiver.internalAvailable?[{id:'internal',name:'Integrada H10S'}]:[])]} value={mode} onChange={v=>{setMode(v as typeof mode);setPrinters([]);if(v==='internal')run(async()=>{await useInternalPrinter();setSelected(await printerConfig());setWidth('58');},'Impresora integrada seleccionada');}}/>
-   <Text style={styles.body}>{mode==='h10s'?'Sin internet: empareja el celular y la Neotek desde Ajustes de Bluetooth. En la Neotek activa «Recibir tickets» y mantenla con Venta POS abierta. Selecciona la H10S aquí.':mode==='internal'?'Imprime directamente en la térmica integrada de esta H10S, sin internet.':'Empareja la impresora desde Ajustes de Android y selecciónala aquí. Esta conexión utiliza Bluetooth Classic con ESC/POS.'}</Text>
+   <Text style={styles.body}>{mode==='h10s'?'Empareja el celular y la Neotek desde Ajustes de Bluetooth. En la Neotek activa «Recibir tickets» y mantenla con Venta POS abierta. Selecciona la H10S aquí.':mode==='internal'?'Imprime el comprobante en la térmica integrada de esta H10S.':'Empareja la impresora desde Ajustes de Android y selecciónala aquí. Esta conexión utiliza Bluetooth Classic con ESC/POS.'}</Text>
    {!printerAvailable&&<Banner tone="orange" text="Instala el APK propio para habilitar Bluetooth. Expo Go no incluye este módulo."/>}
    {mode!=='internal'&&<Button title="Ver equipos emparejados" icon="bluetooth" variant="secondary" disabled={busy||!printerAvailable} onPress={()=>run(async()=>{const list=await pairedPrinters();setPrinters(list);if(!list.length)throw new Error('No hay equipos emparejados. Abre Ajustes de Bluetooth de Android y empareja los equipos.');})}/>}
    {printers.map(p=><Button key={p.address} title={`${p.name} · ${p.address}`} variant={selected?.address===p.address?'primary':'outline'} disabled={busy} onPress={()=>run(()=>persist(p),'Impresora seleccionada')}/>)}
@@ -72,7 +72,7 @@ export function CloudDevices({run,busy}:{run:Run;busy:boolean}){
  const load=async()=>{const [d,i]=await Promise.all([api<any[]>('/devices'),api<any>('/sync-issues')]);setDevices(d);setIssues(i);};
  return <Card>
   <Text style={styles.h2}>Dispositivos y conciliación</Text>
-  <Text style={styles.body}>Consulta los equipos registrados, su última comunicación y las diferencias de inventario detectadas al recibir ventas sin conexión.</Text>
+  <Text style={styles.body}>Consulta los equipos registrados, su última comunicación y las diferencias de inventario de ventas antiguas pendientes de recuperación.</Text>
   <Button title="Consultar dispositivos" variant="secondary" disabled={busy} onPress={()=>run(load)}/>
   {devices?.map(d=><View key={`${d.id}-${d.user_id}`} style={{gap:6}}><Text style={styles.body}>{d.name} · {d.username} · {d.revoked?'Revocado':'Autorizado'}</Text><Text style={styles.small}>Última conexión: {d.last_seen_at||'Sin sincronizar'}</Text>{!d.revoked&&<Button title="Revocar dispositivo" variant="outline" danger disabled={busy} onPress={()=>setRevoke(d.id)}/>}</View>)}
   {issues?.stock_debts?.map((d:any)=><Banner key={d.product_id} tone="orange" text={`${d.name}: faltante de ${d.quantity_milli/1000}. Recuenta y ajusta existencias en Catálogo.`}/>)}

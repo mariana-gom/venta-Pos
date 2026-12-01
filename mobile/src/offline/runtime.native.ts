@@ -1,3 +1,4 @@
+import {connectedRequest} from './connected-requests';
 import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -11,7 +12,8 @@ import type {User} from '../types';
 import {printerConfig} from '../printing/printer';
 import {outputLocalDocument} from '../printing/documents';
 export type SyncStatus={offline_ready?:boolean;local_first_ready?:boolean;device_id?:string;pending:number;blocked:number;error:string|null;last_sync:string|null;catalog_ready:boolean;running:boolean;online:boolean;notice?:string|null};
-export const offlineEnabled=true;
+export const offlineEnabled=true; // Retained solely for recovery of previous SQLite queues.
+export const onlineOnly=true;
 let instance:Promise<LocalStore>|null=null;
 let prefix='';
 let running:Promise<void>|null=null;
@@ -29,7 +31,7 @@ async function store(){
  })();
  return instance;
 }
-async function emit(){const s=await store();const status={...s.status(),running:!!running,online,error:lastError||s.status().error,notice};for(const listener of listeners)listener(status);}
+async function emit(){const s=await store();const status={...s.status(),offline_ready:false,local_first_ready:false,running:!!running,online,error:lastError||s.status().error,notice};for(const listener of listeners)listener(status);}
 const grantKey=(userId:string)=>`${prefix}-grant-${userId}`;
 async function reconcileServer(){
  const state=await remote<{generation:string}>('/data-generation','GET',undefined,'',5000);
@@ -68,6 +70,10 @@ export async function restoreLocal():Promise<User|null>{
 export async function forgetLocal(){await store();await SecureStore.deleteItemAsync(prefix+'-active');}
 export async function localRequest(user:User,path:string,method:string,body?:unknown){
  const s=await store();
+ if(onlineOnly){
+  try{let value=await connectedRequest({user,path,method,body,store:s,synchronize:()=>syncNow(true),lastError,request:async(p:string,m:string,b:any)=>{const token=await SecureStore.getItemAsync('pos-token')||'';try{const value=await remote<any>(p,m,b,token);online=true;return value;}catch(e){if(e instanceof ApiError&&e.status===0){online=false;await emit();}throw e;}}});if(path==='/settings'&&method==='GET')value={...value,paper_width:(await printerConfig())?.width||58};if(path==='/cash-sessions'&&(method==='GET'||method==='POST')){const own=(Array.isArray(value)?value:[value]).find((x:any)=>x.opened_by===user.id&&x.state==='open');if(own)void autoPrepareSession(user,own.id);}if(method!=='GET')void syncNow();return {handled:true,value};}
+  catch(e){if(e instanceof ApiError)throw e;if(e instanceof Error&&'status' in e)throw new ApiError(e.message,Number(e.status),`${method} ${path}`);throw e;}
+ }
  if(routeTransition&&method!=='GET')throw new ApiError('Espera a que termine la preparación o sincronización de la ruta.',409);
  const route=s.meta('route-'+user.id);
  if(path.startsWith('/sales/')&&method==='GET'){const saved=s.get('sale',path.split('/')[2]);if(saved?.provisional&&(saved.seller_id===user.id||user.role==='admin'))return {handled:true,value:saved};}
@@ -149,8 +155,8 @@ export async function syncNow(transition=false){
    await reconcileServer();
    for(const row of s.all('workspace').filter((r:any)=>r.dirty)){
     const grant=await SecureStore.getItemAsync(grantKey(row.actor_id));if(!grant)continue;
-    if(row.cancelled){await remote('/sale-workspaces/'+row.id,'DELETE',undefined,await SecureStore.getItemAsync('pos-token')||'',5000);s.put('workspace',{...row,dirty:false});}
-    else {try{await flushWorkspace(s,{id:row.actor_id} as User,row,grant);}catch(e){if(e instanceof ApiError&&[403,409].includes(e.status)){s.put('workspace',{...row,error:e.message});continue;}throw e;}}
+    try{if(row.cancelled){await remote('/sale-workspaces/'+row.id,'DELETE',undefined,await SecureStore.getItemAsync('pos-token')||'',5000);s.put('workspace',{...row,dirty:false});}else await flushWorkspace(s,{id:row.actor_id} as User,row,grant);}
+    catch(e){if(e instanceof ApiError&&e.status>=400&&e.status<500){s.put('workspace',{...row,error:e.message});continue;}throw e;}
    }
    // Ordered across users on this physical device: customer -> cash -> sale -> close.
    // Keep every event until an explicit acknowledgement, including HTTP 401 and 409.
