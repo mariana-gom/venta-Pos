@@ -122,6 +122,14 @@ test('Entrega de producto liberado de grupo conserva grupos históricos y no mez
  const stock=await f.request('/inventory?route_id='+route.id);
  assert.equal(stock.stock.find(x=>x.group_id===ga).available_milli,20000);
  assert.equal(stock.stock.find(x=>x.group_id===gb).available_milli,12000);
+ assert.equal(stock.stock.find(x=>x.group_id===ga).name,a.name);
+ assert.equal(stock.stock.find(x=>x.group_id===gb).name,b.name);
+ const groups=await f.request('/inventory-groups');assert.equal(groups.find(g=>g.id===ga).name,a.name);
+ assert.equal(f.db.prepare('SELECT name FROM inventory_groups WHERE id=?').get(ga).name,a.name+' (inventario 2)');
+ f.db.prepare('UPDATE inventory_groups SET name=? WHERE id=?').run(a.name+' (inventario 10)',ga);
+ assert.equal((await f.request('/inventory?route_id='+route.id)).stock.find(x=>x.group_id===ga).name,a.name);
+
+
  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM delivery_batches').get().n,2);
  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{await f.close();}
