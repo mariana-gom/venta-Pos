@@ -24,7 +24,12 @@ export function replaceDelivery(db,user,d){return transaction(db,()=>{
  const opening=currentOpening(db,route.id);if(d.opening_id&&d.opening_id!==opening.id)fail(409,'La apertura cambió. Actualiza la entrega.');
  const delivered=new Set(deliveredProducts(db,opening.id)),batch=id(),at=now(),items=[],seen=new Set();
  for(const i of d.items){if(seen.has(i.product_id)||delivered.has(i.product_id))fail(409,'Este producto ya fue entregado en esta apertura. Usa Ajustes para modificarlo.');seen.add(i.product_id);const p=db.prepare('SELECT * FROM products WHERE id=? AND active=1').get(i.product_id);if(!p)fail(400,'Producto desactivado o no disponible.');const qty=quantity(i.quantity,p.unit);let group=db.prepare('SELECT group_id FROM product_groups WHERE product_id=?').get(p.id)?.group_id;
- if(!group){group=id();db.prepare('INSERT INTO inventory_groups VALUES (?,?,?)').run(group,p.name,p.unit);db.prepare('INSERT INTO product_groups VALUES (?,?)').run(p.id,group);}
+ if(!group){
+ // Deleted/detached groups retain their unique name for historical records.
+ // Never reuse by name: that could mix independent products or revive old stock.
+ let name=p.name,index=2;while(db.prepare('SELECT 1 FROM inventory_groups WHERE name=?').get(name))name=`${p.name} (inventario ${index++})`;
+ group=id();db.prepare('INSERT INTO inventory_groups VALUES (?,?,?)').run(group,name,p.unit);db.prepare('INSERT INTO product_groups VALUES (?,?)').run(p.id,group);
+ }
  if(db.prepare('SELECT active FROM inventory_group_status WHERE group_id=?').get(group)?.active===0)fail(409,'Grupo desactivado.');items.push({product_id:p.id,group_id:group,qty});}
  db.prepare('INSERT INTO delivery_batches VALUES (?,?,?,?,?,?,?)').run(batch,route.id,user.id,d.request_key,hash,at,d.note);
  for(const i of items){const stock=db.prepare('SELECT * FROM route_stock WHERE route_id=? AND group_id=?').get(route.id,i.group_id);if((stock?.available_milli||0)+i.qty>100_000_000_000)fail(400,'Inventario fuera de rango.');db.prepare('INSERT INTO route_stock VALUES (?,?,?,?) ON CONFLICT(route_id,group_id) DO UPDATE SET initial_milli=initial_milli+excluded.initial_milli,available_milli=available_milli+excluded.available_milli').run(route.id,i.group_id,i.qty,i.qty);db.prepare('INSERT INTO stock_movements VALUES (?,?,?,?,?,?,?,?,?,?)').run(id(),route.id,i.group_id,i.product_id,null,i.qty,'assign',user.id,d.note,at);db.prepare('INSERT INTO delivery_items VALUES (?,?,?)').run(batch,i.product_id,i.qty);}

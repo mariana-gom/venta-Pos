@@ -101,3 +101,28 @@ test('Abono inicial multimétodo: crédito, caja, cartera, referencias, reintent
  const totals=await f.request('/cash-sessions/'+f.session.id,undefined,'seller'),closed=await f.request('/cash-sessions/'+f.session.id+'/close',{declared_cash:String(totals.expected_cash_cents/100),declared_electronic:String(totals.electronic_cents/100)},'admin',201);assert.equal(closed.snapshot.total_difference_cents,0);assert.equal(closed.snapshot.cash_cents,20400000);assert.equal(closed.snapshot.electronic_cents,40600000);assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{await f.close();}
 });
+
+test('Entrega de producto liberado de grupo conserva grupos históricos y no mezcla inventarios por nombre',async()=>{
+ const f=await fixture();try{
+ const [a,b]=f.products;const route=f.routes[0];
+ const old=await f.request('/inventory-groups',{name:a.name,unit:a.unit});
+ await f.request('/products/'+a.id+'/group',{group_id:old.id},'admin',200,'PUT');
+ await f.request('/inventory-groups/'+old.id,undefined,'admin',200,'DELETE');
+ // Another active group with the same name as B must not implicitly share stock with B.
+ const unrelated=await f.request('/inventory-groups',{name:b.name,unit:b.unit});
+ await f.open();
+ await f.delivery([{product_id:a.id,quantity:'20'}]);
+ const extra={route_id:route.id,items:[{product_id:b.id,quantity:'12'}],request_key:randomUUID(),note:'Adicional'};
+ await f.request('/deliveries',extra);await f.request('/deliveries',extra);
+ const ga=f.db.prepare('SELECT group_id FROM product_groups WHERE product_id=?').get(a.id).group_id;
+ const gb=f.db.prepare('SELECT group_id FROM product_groups WHERE product_id=?').get(b.id).group_id;
+ assert.notEqual(ga,old.id);assert.notEqual(gb,unrelated.id);assert.notEqual(ga,gb);
+ assert.equal(f.db.prepare('SELECT active FROM inventory_group_status WHERE group_id=?').get(old.id).active,0);
+ assert.deepEqual({...f.db.prepare('SELECT * FROM inventory_groups WHERE id=?').get(old.id)},old);
+ const stock=await f.request('/inventory?route_id='+route.id);
+ assert.equal(stock.stock.find(x=>x.group_id===ga).available_milli,20000);
+ assert.equal(stock.stock.find(x=>x.group_id===gb).available_milli,12000);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM delivery_batches').get().n,2);
+ assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{await f.close();}
+});
