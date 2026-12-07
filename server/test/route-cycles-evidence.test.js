@@ -139,6 +139,7 @@ test('Cliente especial: precio inicial mayorista, edición independiente y preci
  const f=await fixture();try{
  const p=f.products[0],route=f.routes[0];await f.open();await f.delivery([{product_id:p.id,quantity:'100'}]);
  assert.equal(p.special_price_cents,80000);
+ const edited=await f.request('/customers/'+f.customer.id,{name:f.customer.name,city:f.customer.city,route_id:route.id,customer_type:'special'},'admin',200,'PUT');assert.equal(edited.customer_type,'special');
  const special=await f.request('/customers',{name:'Especial',city:'Bogotá',route_id:route.id,customer_type:'special'},'admin',201);
  const key=randomUUID();const draft=await f.request('/sale-drafts',{customer_id:special.id,agent_id:f.agent.id,request_key:key},'seller');assert.equal(draft.prices[p.id].price_cents,80000);
  const changed=await f.request('/products/'+p.id,{name:p.name,price:'1000',wholesale_price:'800',special_price:'650',unit:p.unit,code:p.codes[0].code},'admin',200,'PUT');assert.equal(changed.special_price_cents,65000);assert.equal(changed.wholesale_price_cents,80000);

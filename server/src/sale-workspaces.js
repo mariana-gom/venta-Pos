@@ -30,7 +30,16 @@ export function saveWorkspace(db,user,id,input,unverified=false){return transact
  return db.prepare('SELECT * FROM sale_workspaces WHERE id=?').get(id);
 });}
 export function completeWorkspace(db,user,input){if(!input.workspace_id)return;const row=db.prepare('SELECT * FROM sale_workspaces WHERE id=?').get(input.workspace_id);if(!row||row.user_id!==user.id||row.draft_id!==input.draft_id||row.state!=='active')fail(409,'Conserva y sincroniza el borrador antes de confirmar.');db.prepare("UPDATE sale_workspaces SET state='completed',updated_at=? WHERE id=?").run(now(),row.id);}
-export function assertNoWorkspaces(db,opening){const pending=workspaceRows(db,opening).map(r=>{const p=JSON.parse(r.payload);return {name:p.customer_name||'Cliente por seleccionar',total:p.total_cents||0};});if(pending.length)fail(409,`Hay ${pending.length} ventas pendientes: ${pending.map(p=>p.name+' ($'+p.total/100+')').join(', ')}. Finalízalas o cancélalas antes de cerrar la ruta.`);}
+// Party selection and default payment selectors are not a sale or money received.
+// Preserve those drafts, but only actual work/payment input should block a route closure.
+export function workspaceBlocksClosure(payload){
+ const ui=payload.ui||{};
+ if(payload.items?.length||ui.cart?.length||payload.total_cents>0)return true;
+ const entered=value=>value!==undefined&&value!==null&&String(value).trim()!=='';
+ if(['received','initialAmount','priorAmount','reference','priorReference','note','notes','observations'].some(key=>entered(ui[key])))return true;
+ return (ui.mixed||[]).some(line=>entered(line.amount)||entered(line.reference));
+}
+export function assertNoWorkspaces(db,opening){const pending=workspaceRows(db,opening).filter(r=>workspaceBlocksClosure(JSON.parse(r.payload))).map(r=>{const p=JSON.parse(r.payload);return {name:p.customer_name||'Cliente por seleccionar',total:p.total_cents||0};});if(pending.length)fail(409,`Hay ${pending.length} ventas pendientes: ${pending.map(p=>p.name+' ($'+p.total/100+')').join(', ')}. Finalízalas o cancélalas antes de cerrar la ruta.`);}
 export const workspaceSchema=z.object({device_id:z.string().uuid(),opening_id:z.string().uuid(),draft_id:z.string().uuid().nullable(),revision:z.number().int().positive(),payload:z.object({customer_name:z.string().max(120).optional(),total_cents:z.number().int().nonnegative(),items:z.array(z.object({product_id:z.string().uuid(),quantity:z.string()})).max(100),ui:z.record(z.string(),z.unknown())}).strict()}).strict();
 export function mountWorkspaces(app,db){
  app.get('/api/sale-workspaces',(req,res)=>{const route=routeFor(db,req.user),opening=route&&currentOpening(db,route.id);res.json({opening_id:opening?.id||null,completed_ids:opening?db.prepare("SELECT id FROM sale_workspaces WHERE opening_id=? AND user_id=? AND state='completed'").all(opening.id,req.user.id).map(r=>r.id):[],workspaces:opening?workspaceRows(db,opening.id).filter(r=>r.user_id===req.user.id).map(r=>({...r,payload:JSON.parse(r.payload)})):[]});});

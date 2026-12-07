@@ -48,3 +48,24 @@ test('Concurrencia y producto sin entrega: no hay stock negativo ni confirmacion
  const event=(n,p,qty,seq)=>{const key=randomUUID();return {id:key,type:'route.submit',sequence:seq,created_at:new Date().toISOString(),data:{catalog_version:catalogs[n].version,input:f.input({id:key},qty,{items:[{product_id:p,quantity:String(qty),expected_price_cents:100000}]})}};};const events=[event(0,f.product.id,7,1),event(1,f.product.id,7,1)];const send=(e,n)=>f.req('/sync/events',{events:[e]},grants[n]);const results=await Promise.all(events.map(send));assert.deepEqual(results.map(r=>r.accepted[0].pending_state).sort(),['awaiting_stock','confirmed']);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM sales').get().n,1);assert.equal(f.db.prepare('SELECT available_milli n FROM route_stock').get().n,3000);await Promise.all(events.map(send));assert.equal(f.db.prepare('SELECT COUNT(*) n FROM sales').get().n,1);
  const extra=event(0,product.id,2,2),result=await send(extra,0);assert.equal(result.accepted[0].pending_state,'awaiting_stock',JSON.stringify(result));await f.req('/deliveries',{route_id:f.route.id,request_key:randomUUID(),items:[{product_id:product.id,quantity:'2'}]});assert.equal(f.db.prepare('SELECT state FROM pending_route_sales WHERE id=?').get(extra.id).state,'confirmed');assert.equal(f.db.prepare('SELECT COUNT(*) n FROM sales').get().n,2);assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{await f.close();}});
+
+test('Cerrar ruta ignora solo pestañas sin productos ni pagos y conserva sus borradores sin fabricar ventas',async()=>{
+ const f=await fixture();try{
+ const draft=await f.draft(),device=randomUUID(),empty=randomUUID(),selected=randomUUID();
+ const put=(id,d,payload)=>f.req('/sale-workspaces/'+id,{device_id:device,opening_id:f.opening.id,draft_id:d,revision:1,payload},'seller',200,'PUT');
+ await put(empty,null,{customer_name:'',total_cents:0,items:[],ui:{agent:f.agent.id,pay:'nequi',mixed:[{method:'cash',amount:'',reference:''}]}});
+ await put(selected,draft.id,{customer_name:'Miriam Rayo',total_cents:0,items:[],ui:{customer:f.client.id,agent:f.agent.id,draft,cart:[]}});
+ const rows=f.db.prepare('SELECT * FROM sale_workspaces ORDER BY id').all();
+ await f.req('/route/close',{route_id:f.route.id},'seller');
+ assert.deepEqual(f.db.prepare('SELECT * FROM sale_workspaces ORDER BY id').all(),rows);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM sales').get().n,0);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM payments').get().n,0);assert.equal((await f.req('/inventory?route_id='+f.route.id)).stock.length,0);
+ await f.req('/route-cycles/open',{route_id:f.route.id,request_key:randomUUID()});assert.equal((await f.req('/sale-workspaces',undefined,'seller')).workspaces.length,0);
+ await f.req('/routes',{name:'Ruta nueva después del cierre'});assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{await f.close();}
+});
+test('Borradores con productos o datos de pago bloquean el cierre aunque su total diga cero',async()=>{
+ const {workspaceBlocksClosure}=await import('../src/sale-workspaces.js');
+ for(const ui of [{cart:[{quantity:''}]},{received:'20000'},{priorAmount:'1000'},{mixed:[{method:'cash',amount:'1'}]},{mixed:[{reference:'ABC'}]},{reference:'Nequi-001'},{notes:'Pago pendiente'}])assert.equal(workspaceBlocksClosure({total_cents:0,items:[],ui}),true,JSON.stringify(ui));
+ assert.equal(workspaceBlocksClosure({total_cents:0,items:[{product_id:'p',quantity:'1'}],ui:{}}),true);
+ assert.equal(workspaceBlocksClosure({total_cents:1,items:[],ui:{}}),true);
+});
