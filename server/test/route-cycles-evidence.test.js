@@ -134,3 +134,21 @@ test('Entrega de producto liberado de grupo conserva grupos históricos y no mez
  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{await f.close();}
 });
+
+test('Cliente especial: precio inicial mayorista, edición independiente y precios históricos bloqueados',async()=>{
+ const f=await fixture();try{
+ const p=f.products[0],route=f.routes[0];await f.open();await f.delivery([{product_id:p.id,quantity:'100'}]);
+ assert.equal(p.special_price_cents,80000);
+ const special=await f.request('/customers',{name:'Especial',city:'Bogotá',route_id:route.id,customer_type:'special'},'admin',201);
+ const key=randomUUID();const draft=await f.request('/sale-drafts',{customer_id:special.id,agent_id:f.agent.id,request_key:key},'seller');assert.equal(draft.prices[p.id].price_cents,80000);
+ const changed=await f.request('/products/'+p.id,{name:p.name,price:'1000',wholesale_price:'800',special_price:'650',unit:p.unit,code:p.codes[0].code},'admin',200,'PUT');assert.equal(changed.special_price_cents,65000);assert.equal(changed.wholesale_price_cents,80000);
+ const body={draft_id:key,request_key:key,agent_id:f.agent.id,customer_id:special.id,session_id:f.session.id,items:[{product_id:p.id,quantity:'2'}],method:'credit'};
+ const sale=await f.request('/sales',body,'seller',201);assert.equal(sale.total_cents,160000);assert.equal(sale.snapshot.customer_type,'special');
+ const next=await f.sale(2,{method:'cash'},special);assert.equal(next.value.total_cents,130000);
+ assert.equal((await f.request('/sales/'+sale.id,undefined,'seller')).items[0].price_cents,80000);
+ await f.request('/products/'+p.id,{name:p.name,price:'1000',wholesale_price:'700',unit:p.unit},'admin',200,'PUT');assert.equal((await f.request('/products')).find(x=>x.id===p.id).special_price_cents,65000);
+ const customer=await f.request('/customers/'+special.id,{name:special.name,city:special.city,route_id:route.id,customer_type:'normal'},'admin',200,'PUT');assert.equal(customer.customer_type,'normal');
+ const raw=await fetch(f.base+'/products',{method:'POST',headers:{Authorization:'Bearer '+f.tokens.seller,'Content-Type':'application/json'},body:JSON.stringify({name:'No permitido',price:'1',special_price:'1',unit:'unit',code:'NO'})});assert.equal(raw.status,403);
+ assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{await f.close();}
+});

@@ -1,3 +1,4 @@
+import {customerTypeLabel} from '../../server/src/customer-pricing';
 import React,{useEffect,useState,useRef} from 'react';
 import {Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -38,7 +39,7 @@ export function OperationsScreen({user,customers,session,run,busy,refresh,onBack
   {tab==='accounts'&&!customer&&<>
    <Card tone="accent" style={{gap:4}}><Text style={styles.small}>Total por cobrar · {debtors.length} {debtors.length===1?'cliente':'clientes'}</Text><Text style={styles.metric}>{cop(total)}</Text></Card>
    <SearchBar value={search} onChange={setSearch} placeholder="Buscar clientes con deuda"/>
-   {matches.length?<View style={{gap:8}}>{matches.map(c=><ListRow key={c.id} title={c.name} subtitle={c.customer_type==='wholesale'?'Mayorista':'Normal'} value={cop(c.balance_cents)} onPress={()=>setCustomer(c.id)}/>)}</View>
+   {matches.length?<View style={{gap:8}}>{matches.map(c=><ListRow key={c.id} title={c.name} subtitle={customerTypeLabel(c.customer_type)} value={cop(c.balance_cents)} onPress={()=>setCustomer(c.id)}/>)}</View>
     :<Empty icon="check-circle" title={q?'Sin resultados':'Nadie debe por ahora'} text={q?'Prueba con otro nombre.':'Las ventas a crédito con saldo aparecerán aquí.'}/>}
    <SearchSelect label="Estado de cuenta de otro cliente" items={customers} value={customer} onChange={setCustomer}/>
   </>}
@@ -48,7 +49,7 @@ export function OperationsScreen({user,customers,session,run,busy,refresh,onBack
    {account&&<>
     <Card style={{gap:8}}>
      <Text style={styles.h2}>{statement?.customer?.name||customers.find(c=>c.id===customer)?.name||debtors.find(c=>c.id===customer)?.name}</Text>
-     {statement&&<Badge text={statement.customer.customer_type==='wholesale'?'Mayorista':'Normal'} tone="gray"/>}
+     {statement&&<Badge text={customerTypeLabel(statement.customer.customer_type)} tone="gray"/>}
      <Text style={styles.small}>Saldo pendiente</Text>
      <Text style={[styles.metric,{color:account.balance_cents>0?colors.ink:colors.greenDark}]}>{cop(account.balance_cents)}</Text>
      {account.balance_cents>0&&<Button title="Registrar abono" icon="plus" onPress={()=>setTab('collect')}/>}

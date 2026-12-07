@@ -31,7 +31,7 @@ export function productsFor(db,user,includeInactive=false){
  return db.prepare(`SELECT p.*,g.group_id FROM products p LEFT JOIN product_groups g ON g.product_id=p.id ${user.role==='admin'||includeInactive?'':'WHERE p.active=1'} ORDER BY p.name`).all().map(p=>{
   const wholesale=db.prepare('SELECT wholesale_price_cents FROM product_pricing WHERE product_id=?').get(p.id)?.wholesale_price_cents??null;
   const globalStock=p.stock_milli===null?null:p.stock_milli-(db.prepare('SELECT quantity_milli FROM stock_debts WHERE product_id=?').get(p.id)?.quantity_milli||0);
-  return {...p,wholesale_price_cents:wholesale,normal_price_cents:p.price_cents,codes:codesFor(db,p.id),global_stock_milli:globalStock,stock_milli:route?(db.prepare('SELECT available_milli FROM route_stock WHERE route_id=? AND group_id=?').get(route.id,p.group_id||'')?.available_milli??0):globalStock};
+  return {...p,special_price_cents:db.prepare('SELECT special_price_cents FROM product_special_pricing WHERE product_id=?').get(p.id)?.special_price_cents??null,wholesale_price_cents:wholesale,normal_price_cents:p.price_cents,codes:codesFor(db,p.id),global_stock_milli:globalStock,stock_milli:route?(db.prepare('SELECT available_milli FROM route_stock WHERE route_id=? AND group_id=?').get(route.id,p.group_id||'')?.available_milli??0):globalStock};
  }).filter(p=>user.role==='admin'||(route&&p.active&&p.stock_milli>0));
 }
 export function balance(db,saleId){

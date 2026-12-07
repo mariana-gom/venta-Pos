@@ -57,7 +57,7 @@ export function HistoryScreen({user, settings, run, busy, initialSale, initialCl
   const sellers = Array.from(new Map(sessions.map(s => [s.opened_by, {id: s.opened_by, name: s.opener_name}])).values());
   const customerName = (id: string) => customers.find(c => c.id === id)?.name;
   const sessionNumber = sessions.find(s => s.id === activeSession)?.number;
-  const pdf = (path: string, action: 'print' | 'share' | 'open') => run(() => documentAction(path, width, action));
+  const pdf = (path: string, action: 'print' | 'share' | 'open') => run(() => documentAction(path, width, action,sale?.id===path.slice(7)?sale:undefined));
   const BackLink = ({text}: {text: string}) => <Pressable accessibilityRole="button" onPress={back} hitSlop={8} style={[styles.row, {justifyContent: 'flex-start', gap: 6, minHeight: 44}]}><Feather name="arrow-left" size={18} color={colors.accentDark}/><Text style={styles.link}>{text}</Text></Pressable>;
   const WidthPicker = () => <View style={{gap: 6}}><Text style={styles.label}>Tamaño del papel</Text><Segmented items={[{id: '58', name: '58 mm'}, {id: '80', name: '80 mm'}]} value={String(width)} onChange={v => setWidth(Number(v) as 58 | 80)}/></View>;
 

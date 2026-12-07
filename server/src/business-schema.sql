@@ -1,5 +1,5 @@
 -- Extension tables leave legacy row shapes, snapshots and foreign keys intact.
-CREATE TABLE IF NOT EXISTS customer_profiles(customer_id TEXT PRIMARY KEY REFERENCES customers(id),customer_type TEXT NOT NULL CHECK(customer_type IN ('normal','wholesale')));
+CREATE TABLE IF NOT EXISTS customer_profiles(customer_id TEXT PRIMARY KEY REFERENCES customers(id),customer_type TEXT NOT NULL CHECK(customer_type IN ('normal','wholesale','special')));
 INSERT OR IGNORE INTO customer_profiles SELECT id,'normal' FROM customers;
 CREATE TABLE IF NOT EXISTS product_pricing(product_id TEXT PRIMARY KEY REFERENCES products(id),wholesale_price_cents INTEGER CHECK(wholesale_price_cents>0));
 CREATE TABLE IF NOT EXISTS sales_agents(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN(0,1)),UNIQUE(user_id,name));

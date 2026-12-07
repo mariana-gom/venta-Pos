@@ -1,3 +1,4 @@
+import {catalogPrice} from '../../../server/src/customer-pricing.js';
 const fail=message=>{throw Object.assign(new Error(message),{status:409});};
 const day=at=>new Date(Date.parse(at)-18000000).toISOString().slice(0,10);
 const decimal=(value,places)=>{if(typeof value!=='string'||!new RegExp(`^\\d{1,10}([.,]\\d{1,${places}})?$`).test(value))fail('Escribe una cantidad válida.');const [a,b='']=value.replace(',','.').split('.');const n=Number(a)*10**places+Number(b.padEnd(places,'0'));if(!Number.isSafeInteger(n)||n>100_000_000_000)fail('Importe fuera de rango.');return n;};
@@ -31,7 +32,7 @@ export function routeRequest(s,user,path,method,body){
   if(!c.unverified_stock&&day(s.clock())!==c.reservation_day)fail('Conecta y sincroniza la terminal para preparar la nueva jornada.');
   const old=s.get('route-draft',body.request_key);if(old){if(old.customer_id!==body.customer_id||old.agent_id!==body.agent_id)fail('El cliente de esta venta está fijo.');return old;}
   const customer=c.customers.find(x=>x.id===body.customer_id&&x.active);if(!customer||!c.agents.some(x=>x.id===body.agent_id))fail('Selecciona un vendedor y cliente de tu ruta.');
-  const prices={};for(const p of routeProducts(s))prices[p.id]={price_cents:customer.customer_type==='wholesale'?p.wholesale_price_cents:p.price_cents,unit:p.unit};
+  const prices={};for(const p of routeProducts(s))prices[p.id]={price_cents:catalogPrice(p,customer.customer_type),unit:p.unit};
   return s.put('route-draft',{id:body.request_key,catalog_version:c.version,customer_id:customer.id,agent_id:body.agent_id,route_id:c.route.id,prices,customer_type:customer.customer_type||'normal'});
  });
  if(method==='POST'&&url==='/sales')return s.tx(()=>{

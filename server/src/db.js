@@ -31,6 +31,12 @@ function migrate(db) {
  migrateReceiptNumbers(db);
  db.exec(readFileSync(new URL('./business-schema.sql', import.meta.url), 'utf8'));
  db.exec(readFileSync(new URL('./route-payments-schema.sql', import.meta.url), 'utf8'));
+ // Extend the customer classification while preserving every existing profile.
+ if(!db.prepare("SELECT sql FROM sqlite_master WHERE name='customer_profiles'").get().sql.includes("'special'"))transaction(db,()=>{
+  db.exec("CREATE TABLE customer_profiles_extended(customer_id TEXT PRIMARY KEY REFERENCES customers(id),customer_type TEXT NOT NULL CHECK(customer_type IN ('normal','wholesale','special'))); INSERT INTO customer_profiles_extended SELECT * FROM customer_profiles; DROP TABLE customer_profiles; ALTER TABLE customer_profiles_extended RENAME TO customer_profiles;");
+ });
+ db.exec("CREATE TABLE IF NOT EXISTS product_special_pricing(product_id TEXT PRIMARY KEY REFERENCES products(id),special_price_cents INTEGER CHECK(special_price_cents>0)); INSERT OR IGNORE INTO product_special_pricing SELECT p.id,w.wholesale_price_cents FROM products p LEFT JOIN product_pricing w ON w.product_id=p.id;");
+
  // Remove only the old per-day uniqueness: multiple immutable close/reopen cycles are now allowed.
  const closureSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='daily_closures'").get().sql;
  if(/UNIQUE\s*\(\s*route_id\s*,\s*day\s*\)/i.test(closureSql))transaction(db,()=>{

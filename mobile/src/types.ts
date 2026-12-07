@@ -1,7 +1,7 @@
 export type Agent={id:string;user_id:string;name:string;active:number};
 export type User={route_id?:string|null;id:string;name:string;username:string;role:'admin'|'seller';active:number};
-export type Product={normal_price_cents?:number;wholesale_price_cents?:number|null;global_stock_milli?:number|null;codes?:{code:string;kind:'internal'|'barcode'}[];group_id?:string;route_id?:string;updated_at?:string;id:string;name:string;price_cents:number;unit:'unit'|'kg';active:number;stock_milli:number|null};
-export type Customer={route_id?:string|null;routes?:{id:string;name:string;active:number}[];customer_type?:'normal'|'wholesale';id:string;name:string;city:string};
+export type Product={special_price_cents?:number|null;normal_price_cents?:number;wholesale_price_cents?:number|null;global_stock_milli?:number|null;codes?:{code:string;kind:'internal'|'barcode'}[];group_id?:string;route_id?:string;updated_at?:string;id:string;name:string;price_cents:number;unit:'unit'|'kg';active:number;stock_milli:number|null};
+export type Customer={route_id?:string|null;routes?:{id:string;name:string;active:number}[];customer_type?:'normal'|'wholesale'|'special';id:string;name:string;city:string};
 export type Platform={id:string;name:string;active:number};
 export type Settings={business_name:string;paper_width:58|80;business_nit?:string;business_address?:string;business_phone?:string;business_city?:string};
 export type CashSession={expense_cents?:number;expense_details?:any[];collection_details?:any[];movement_key?:string;device_id?:string|null;sync_status?:string;id:string;number?:number;opened_by:string;opener_name:string;opened_at:string;closed_at:string|null;state:'open'|'closed';opening_cents:number;cash_cents:number;electronic_cents:number;total_cents:number;sale_count:number;expected_cash_cents?:number;closure_id?:string|null;platforms?:{platform_name:string;amount:number}[]};

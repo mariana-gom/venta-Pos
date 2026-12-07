@@ -1,3 +1,4 @@
+import {catalogPrice} from './customer-pricing.js';
 import {currentOpening} from './route-cycles.js';
 import {id,now,transaction} from './db.js';
 import {digest} from './auth.js';
@@ -12,7 +13,7 @@ export function startSale(db,user,input){return transaction(db,()=>{
  if(!agentsFor(db,user).some(a=>a.id===input.agent_id))fail(400,'Selecciona un vendedor asociado a tu usuario.');
  const customer=db.prepare('SELECT * FROM customers WHERE id=? AND active=1').get(input.customer_id);
  if(!customer||!db.prepare('SELECT 1 FROM customer_routes WHERE customer_id=? AND route_id=?').get(customer?.id||'',route.id))fail(403,'El cliente no pertenece a tu ruta.');
- const type=typeFor(db,customer.id),prices={};for(const p of productsFor(db,user).filter(p=>p.active&&p.stock_milli>0))prices[p.id]={price_cents:type==='wholesale'?p.wholesale_price_cents:p.price_cents,unit:p.unit};
+ const type=typeFor(db,customer.id),prices={};for(const p of productsFor(db,user).filter(p=>p.active&&p.stock_milli>0))prices[p.id]={price_cents:catalogPrice(p,type),unit:p.unit};
  const at=now();db.prepare('INSERT INTO sale_drafts VALUES (?,?,?,?,?,?,?,?,?)').run(key,user.id,input.agent_id,customer.id,route.id,type,JSON.stringify(prices),hash,at);
  return {id:key,user_id:user.id,agent_id:input.agent_id,customer_id:customer.id,route_id:route.id,customer_type:type,prices,created_at:at};
  });}

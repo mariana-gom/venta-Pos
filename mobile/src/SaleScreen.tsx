@@ -1,3 +1,4 @@
+import {customerTypeLabel,catalogPrice} from '../../server/src/customer-pricing';
 import {SaleWorkspaceContext,useDraftField} from './SaleWorkspace';
 import {offlineEnabled,onlineOnly} from './offline/runtime';
 import {useSyncStatus} from './DeviceSettings';
@@ -31,7 +32,7 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   const [agents,setAgents]=useState<Agent[]>([]),[agent,setAgent]=useDraftField('agent',''),[newType,setNewType]=useDraftField('newType','normal');
   useEffect(()=>{if(active)run(async()=>setAgents(await api<Agent[]>('/agents')));},[active,userId]);
   const customerType=customers.find(c=>c.id===customer)?.customer_type||'normal';
-  const products=useMemo(()=>rawProducts.filter(p=>p.active&&(localFirst||p.stock_milli!==null&&p.stock_milli>0)).map(p=>({...p,price_cents:draft?(draft.prices[p.id]?.price_cents||0):customerType==='wholesale'?p.wholesale_price_cents||0:p.price_cents})),[rawProducts,customerType,draft,localFirst]);
+  const products=useMemo(()=>rawProducts.filter(p=>p.active&&(localFirst||p.stock_milli!==null&&p.stock_milli>0)).map(p=>({...p,price_cents:draft?(draft.prices[p.id]?.price_cents||0):catalogPrice(p,customerType)||0})),[rawProducts,customerType,draft,localFirst]);
   const [editing, setEditing] = useState<Product | null>(null), [qtyText, setQtyText] = useDraftField('qtyText','');
   const [pay, setPay] = useDraftField('pay',''), [received, setReceived] = useDraftField('received','');
   const [ready, setReady] = useState(false), [pending, setPending] = useState<Record<string, unknown> | null>(null), [done, setDone] = useState<{sale: Sale; change: number | null} | null>(null);
@@ -164,7 +165,7 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
       <View style={{gap: 10}}>
         <View style={[styles.wrap, {gap: 10}]}>
           <Button title="Ver comprobante" icon="file-text" variant="outline" style={{flexGrow: 1, minWidth: 180}} onPress={() => { setDone(null); onViewSale(sale); }} testID="sale-view-receipt"/>
-          <Button title="Compartir" icon="share-2" variant="outline" style={{flexGrow: 1, minWidth: 120}} disabled={busy} onPress={() => run(() => documentAction(`/sales/${sale.id}`, paperWidth, 'share'))}/>
+          <Button title="Compartir" icon="share-2" variant="outline" style={{flexGrow: 1, minWidth: 120}} disabled={busy} onPress={() => run(() => documentAction(`/sales/${sale.id}`, paperWidth, 'share',sale))}/>
         </View>
         <Text style={[styles.small, {textAlign: 'center'}]}>Si la impresora falla, reimprime desde aquí o desde Historial. No registres la venta otra vez.</Text>
         <Button title="Nueva venta" icon="plus" variant="secondary" size="lg" onPress={() => setDone(null)} testID="sale-new"/>
@@ -250,13 +251,13 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
         {!offlineReady&&!localFirst&&priorDebt>0&&<Card><InfoRow label="Crédito anterior" value={cop(priorDebt)}/><View style={styles.row}><Text style={styles.label}>Abonar al crédito anterior</Text><Switch value={priorEnabled} onValueChange={setPriorEnabled} accessibilityLabel="Abonar al crédito anterior"/></View>{priorEnabled&&<><Field label="Abono al crédito anterior" value={priorAmount} onChange={setPriorAmount} kind="decimal"/><SearchSelect label="Medio del abono anterior" items={[{id:'cash',name:'Efectivo'},...platforms.filter(p=>p.active)]} value={priorMethod} onChange={setPriorMethod}/>{priorMethod!=='cash'&&<Field label="Referencia del abono anterior" value={priorReference} onChange={setPriorReference} required/>}<Text style={styles.small}>Este cobro es adicional al pago de la compra actual; se registra como abono, sin aumentar las ventas.</Text></>}</Card>}
         <Text style={[styles.small, {textAlign: 'center'}]}>Al confirmar, el sistema verifica precios, existencias y caja, y genera el comprobante.</Text>
       </> : <>
-        {draft?<View testID="sale-party-compact" style={[styles.row,{gap:8,paddingVertical:2}]}><View style={{flex:1}}><Text numberOfLines={1} style={[styles.body,{fontWeight:'700'}]}>{selectedCustomer?.name}</Text><Text numberOfLines={1} style={styles.small}>{agents.find(a=>a.id===agent)?.name} · {customerType==='wholesale'?'Mayorista':'Normal'}</Text></View><IconButton icon="edit-2" label="Cambiar vendedor o cliente iniciando otra venta" onPress={()=>setClearCart(true)}/></View>:<>
+        {draft?<View testID="sale-party-compact" style={[styles.row,{gap:8,paddingVertical:2}]}><View style={{flex:1}}><Text numberOfLines={1} style={[styles.body,{fontWeight:'700'}]}>{selectedCustomer?.name}</Text><Text numberOfLines={1} style={styles.small}>{agents.find(a=>a.id===agent)?.name} · {customerTypeLabel(customerType)}</Text></View><IconButton icon="edit-2" label="Cambiar vendedor o cliente iniciando otra venta" onPress={()=>setClearCart(true)}/></View>:<>
         {onlineOnly&&<Text style={styles.small}>Conexión obligatoria: la venta se confirma y recibe su número P únicamente al guardarse en el servidor.</Text>}{route&&<View style={[styles.row, {justifyContent: 'flex-start', gap: 6}]}><Feather name="map-pin" size={14} color={colors.muted}/><Text numberOfLines={2} style={[styles.small, {flex: 1}]}>Ruta {route.name} · {offlineReady?'Ventas guardadas en la terminal y sincronización automática':localFirst?'Guardado local y sincronización automática':'Confirma con conexión'}</Text></View>}
         {localFirst&&<Banner tone="orange" text="Venta provisional: el stock y las referencias se validan al sincronizar. Si falta inventario, el administrador debe resolverla."/>}{offlineEnabled&&!onlineOnly&&!localFirst&&<View style={{gap:8}}><Text style={styles.small}>{offlineReady?'Esta terminal tiene stock reservado para vender sin conexión. Las ventas se guardan aquí y se sincronizan automáticamente.':'Las ventas se guardan primero en este equipo. Necesitas conexión para confirmarlas; otra terminal puede mantener stock para trabajar sin internet.'}</Text>{offlineReady&&<Text style={styles.small}>Pagos electrónicos y abonos de cartera necesitan conexión. Al cerrar se comprueba la sincronización.</Text>}</View>}
         <SearchSelect label="1. Vendedor" items={agents} value={agent} disabled={!!draft} onChange={id=>{setAgent(id);setCustomer('');}}/>
         {!agents.length&&<Banner text="El administrador debe asociar vendedores a tu usuario."/>}
         {!!agent&&customerCard}
-        {!!customer&&<Text style={styles.hint}>Precio automático: {customerType==='wholesale'?'Mayorista':'Normal'}</Text>}
+        {!!customer&&<Text style={styles.hint}>Precio automático: {customerTypeLabel(customerType)}</Text>}
         </>}
         <Segmented items={[{id: 'catalog', name: 'Productos'}, {id: 'cart', name: `En la venta${cart.length ? ` (${cart.length})` : ''}`}]} value={view} onChange={v => setView(v as SaleView)} testID="sale-tabs"/>
         {view === 'catalog' ? <>
@@ -327,7 +328,7 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
       {newCustomer ? <>
         <SearchSelect label="Ruta del cliente (obligatoria)" items={route?[route]:[]} value={route?.id||''} disabled onChange={()=>{}}/>
         <Field label="Nombre del cliente" kind="name" value={name} onChange={setName} autoFocus placeholder="Ej. Manuel Rodríguez"/>
-        <Choice items={[{id:'normal',name:'Normal'},{id:'wholesale',name:'Mayorista'}]} value={newType} onChange={setNewType}/><Field label="Ciudad o municipio" kind="name" value={city} onChange={setCity} placeholder="Ej. El Rosal"/>
+        <Choice items={[{id:'normal',name:'Normal'},{id:'wholesale',name:'Mayorista'},{id:'special',name:'Especial'}]} value={newType} onChange={setNewType}/><Field label="Ciudad o municipio" kind="name" value={city} onChange={setCity} placeholder="Ej. El Rosal"/>
       </> : <>
         <SearchBar value={customerSearch} onChange={setCustomerSearch} placeholder="Buscar por nombre o ciudad" testID="customer-search"/>
         {customerMatches.length === 0 && <Text style={[styles.muted, {textAlign: 'center', paddingVertical: 12}]}>{customers.length ? 'Ningún cliente coincide. Créalo con el botón de abajo.' : 'Todavía no hay clientes. Crea el primero.'}</Text>}

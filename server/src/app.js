@@ -82,6 +82,9 @@ export function createApp(db) {
   saveCodes(db,productId,p.code!==undefined?[{code:p.code,kind:'internal'},...previousCodes.filter(c=>c.code!==previousCodes[0]?.code&&c.code!==p.code)]:p.codes);
   if(p.wholesale_price!==undefined){const wp=p.wholesale_price===null?null:money(p.wholesale_price);if(wp!==null&&wp<=0)fail(400,'El precio mayorista debe ser mayor a cero.');db.prepare('INSERT INTO product_pricing VALUES (?,?) ON CONFLICT(product_id) DO UPDATE SET wholesale_price_cents=excluded.wholesale_price_cents').run(productId,wp);}
 
+  const currentSpecial=db.prepare('SELECT * FROM product_special_pricing WHERE product_id=?').get(productId);
+  if(p.special_price!==undefined||!currentSpecial){const sp=p.special_price===undefined?db.prepare('SELECT wholesale_price_cents FROM product_pricing WHERE product_id=?').get(productId)?.wholesale_price_cents??null:p.special_price===null?null:money(p.special_price);if(sp!==null&&sp<=0)fail(400,'El precio especial debe ser mayor a cero.');db.prepare('INSERT INTO product_special_pricing VALUES (?,?) ON CONFLICT(product_id) DO UPDATE SET special_price_cents=excluded.special_price_cents').run(productId,sp);}
+
   audit(db,req.user.id,previous?'product.update':'product.create',productId,{before:previous,before_codes:previousCodes,after:{...p,price_cents:price,stock_milli:stock}});
   return productsFor(db,req.user).find(p=>p.id===productId);
  }));

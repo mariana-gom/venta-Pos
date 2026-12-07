@@ -18,7 +18,7 @@ export function cleanStartCatalog(db,{adminId,sellerId,expectedGeneration}){
    db.prepare('DELETE FROM seller_routes WHERE user_id=?').run(user.id);
    db.prepare('DELETE FROM sales_agents WHERE user_id=?').run(user.id);
   }
-  db.exec('DELETE FROM auth_sessions; DELETE FROM device_access; DELETE FROM product_codes; DELETE FROM product_pricing; DELETE FROM product_groups; DELETE FROM stock_debts; DELETE FROM products;');
+  db.exec('DELETE FROM auth_sessions; DELETE FROM device_access; DELETE FROM product_codes; DELETE FROM product_pricing; DELETE FROM product_special_pricing; DELETE FROM product_groups; DELETE FROM stock_debts; DELETE FROM products;');
   db.prepare('DELETE FROM users WHERE id NOT IN (?,?)').run(adminId,sellerId);
   db.prepare('UPDATE users SET active=1 WHERE id IN (?,?)').run(adminId,sellerId);
   const generation=randomUUID();db.prepare('UPDATE data_generation SET generation=? WHERE id=1').run(generation);

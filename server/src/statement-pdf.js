@@ -1,10 +1,11 @@
+import {customerTypeLabel} from './customer-pricing.js';
 import PDFDocument from 'pdfkit';
 const cop=n=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:2}).format(n/100).replace(/[\u00a0\u202f]/g,' ');
 const stamp=v=>new Intl.DateTimeFormat('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'}).format(new Date(v));
 export async function statementPdf(s){
  const doc=new PDFDocument({size:'A4',margin:40,info:{Title:'Estado de cuenta · '+s.customer.name,Author:'Dok Pollo MC'}}),chunks=[];
  const done=new Promise((resolve,reject)=>{doc.on('data',c=>chunks.push(c));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject);});
- const header=()=>{doc.font('Helvetica-Bold').fontSize(18).text('DOK POLLO MC');doc.fontSize(15).text('Estado de cuenta');doc.moveDown(.5);doc.font('Helvetica').fontSize(10).text(`Cliente: ${s.customer.name} · ${s.customer.customer_type==='wholesale'?'Mayorista':'Normal'}`).text(`Período: ${s.from||'Todo el historial'} a ${s.to}`).text(`Saldo anterior al período: ${cop(s.opening_cents)}`).moveDown();};header();
+ const header=()=>{doc.font('Helvetica-Bold').fontSize(18).text('DOK POLLO MC');doc.fontSize(15).text('Estado de cuenta');doc.moveDown(.5);doc.font('Helvetica').fontSize(10).text(`Cliente: ${s.customer.name} · ${customerTypeLabel(s.customer.customer_type)}`).text(`Período: ${s.from||'Todo el historial'} a ${s.to}`).text(`Saldo anterior al período: ${cop(s.opening_cents)}`).moveDown();};header();
  for(const m of s.movements){
   const method=m.method==='cash'?'Efectivo':m.method==='electronic'?'Electrónico':m.method==='credit'?'Crédito':'';
   const kind=m.kind==='sale'?(m.credit?'VENTA A CRÉDITO':'VENTA DE CONTADO'):m.kind==='initial_payment'?(m.credit?'ABONO INICIAL':'PAGO DE VENTA'):m.kind==='collection'?'ABONO':m.kind==='void'?'ANULACIÓN':'REVERSIÓN';

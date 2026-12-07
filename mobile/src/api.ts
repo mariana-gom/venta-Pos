@@ -45,11 +45,11 @@ export async function signIn(username:string,password:string){
 export async function forgetSession(){if(Platform.OS==='android')await stopReceiver();currentUser=null;token='';if(offlineEnabled)await forgetLocal();if(Platform.OS==='web')sessionStorage.removeItem('pos-token');else await SecureStore.deleteItemAsync('pos-token');}
 export async function signOut(){if(offlineEnabled){try{await remote('/auth/logout','POST',{},token,3000);}catch{}await forgetSession();return;}await api('/auth/logout','POST',{});await forgetSession();}
 /** Descarga el PDF guardado de la venta/cierre (nunca se recalcula) y lo abre, comparte o imprime. */
-export async function documentAction(path:string,width:58|80,action:'share'|'print'|'open'){
+export async function documentAction(path:string,width:58|80,action:'share'|'print'|'open',record?:any){
  if(action==='print')action='share';
  if(offlineEnabled&&path.startsWith('/sales/')){const local=await cachedPrintRecord(path);if(local&&(local.provisional||local.sync_status==='pending'||local.reservation_id)){if(onlineOnly)await api('/me');await localDocument(path,width,action);return;}}
  // Account statements and new route documents are rendered by the server.
- const url=`${API_URL}/api${path}/pdf?width=${width}`;const name=path.startsWith('/sales/')?invoiceFilename(await api(path)):`comprobante-${new Date().toISOString().slice(0,10)}-${width}mm.pdf`;
+ const url=`${API_URL}/api${path}/pdf?width=${width}`;const name=path.startsWith('/sales/')?invoiceFilename(record?.id===path.slice(7)?record:await api(path)):`comprobante-${new Date().toISOString().slice(0,10)}-${width}mm.pdf`;
  if(Platform.OS==='web'){
   const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`}});if(!response.ok)throw new ApiError('No se pudo descargar el comprobante. Inténtalo nuevamente.',response.status,`HTTP ${response.status} · GET ${path}/pdf`);
   const blob=await response.blob();

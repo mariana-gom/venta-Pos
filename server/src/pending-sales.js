@@ -1,3 +1,4 @@
+import {catalogPrice} from './customer-pricing.js';
 import {routeFor} from './commerce.js';
 import {z} from 'zod';
 import {id,now,audit,transaction} from './db.js';
@@ -10,7 +11,7 @@ import {validate} from './validation.js';
 function catalog(db,row){return JSON.parse(db.prepare('SELECT payload FROM catalog_versions WHERE id=?').get(row.catalog_version).payload);}
 function ensureDraft(db,user,input,c,at){
  const customer=c.customers.find(x=>x.id===input.customer_id&&x.active),agent=c.agents.find(x=>x.id===input.agent_id);if(!customer||!agent)fail(403,'Cliente o vendedor no autorizado en el catálogo guardado.');
- const prices={};for(const p of c.products.filter(p=>p.active))prices[p.id]={price_cents:customer.customer_type==='wholesale'?p.wholesale_price_cents:p.price_cents,unit:p.unit};
+ const prices={};for(const p of c.products.filter(p=>p.active))prices[p.id]={price_cents:catalogPrice(p,customer.customer_type),unit:p.unit};
  const old=db.prepare('SELECT * FROM sale_drafts WHERE id=?').get(input.draft_id);
  if(old&&(old.user_id!==user.id||old.customer_id!==customer.id||old.agent_id!==agent.id||old.route_id!==c.route.id))fail(409,'El borrador tiene otro cliente, vendedor o ruta.');
  if(!old)db.prepare('INSERT INTO sale_drafts VALUES(?,?,?,?,?,?,?,?,?)').run(input.draft_id,user.id,agent.id,customer.id,c.route.id,customer.customer_type||'normal',JSON.stringify(prices),digest(JSON.stringify({customer_id:customer.id,agent_id:agent.id})),at);

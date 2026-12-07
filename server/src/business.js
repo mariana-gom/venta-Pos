@@ -17,7 +17,7 @@ export function period(from,to){
  const end=to||dayOf(now());return {from:from||null,to:end,start:from?`${from}T05:00:00.000Z`:null,end:new Date(new Date(`${end}T05:00:00.000Z`).getTime()+86400000).toISOString()};
 }
 export const typeFor=(db,id)=>db.prepare('SELECT customer_type FROM customer_profiles WHERE customer_id=?').get(id)?.customer_type||'normal';
-export const priced=(db,p,type)=>{if(type!=='wholesale')return p.price_cents;const value=db.prepare('SELECT wholesale_price_cents n FROM product_pricing WHERE product_id=?').get(p.id)?.n;if(!value)fail(409,`Configura el precio mayorista de ${p.name}.`);return value;};
+export const priced=(db,p,type)=>{if(type!=='wholesale'&&type!=='special')return p.price_cents;const value=type==='special'?db.prepare('SELECT special_price_cents n FROM product_special_pricing WHERE product_id=?').get(p.id)?.n:db.prepare('SELECT wholesale_price_cents n FROM product_pricing WHERE product_id=?').get(p.id)?.n;if(!value)fail(409,`Configura el precio ${type==='special'?'especial':'mayorista'} de ${p.name}.`);return value;};
 export function requireOpenRoute(db,route,at=now()){
  if(!route)fail(409,'El administrador debe asignar una ruta al usuario antes de operar.');
  if(!currentOpening(db,route.id))fail(409,'La ruta está cerrada. Primero abre la ruta correspondiente.');

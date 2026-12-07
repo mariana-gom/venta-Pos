@@ -1,3 +1,4 @@
+import {catalogPrice} from './customer-pricing.js';
 import {currentOpening} from './route-cycles.js';
 import {id,now,transaction,audit} from './db.js';
 import {fail,sessionFor,recordSale,totals} from './service.js';
@@ -37,7 +38,7 @@ export function ingestRouteSale(db,user,deviceId,event){
  if(!['cash','credit'].includes(input.method)||(!input.payments&&input.initial_payment&&Number(input.initial_payment)>0&&input.initial_method!=='cash')||(input.payments&&(input.method!=='credit'||input.payments.some(p=>p.method!=='cash'))))fail(400,'Los pagos electrónicos requieren conexión para verificar sus referencias.');
  const customer=c.customers.find(x=>x.id===input.customer_id&&x.active),agent=c.agents.find(x=>x.id===input.agent_id);
  if(!customer||!agent)fail(403,'Cliente o vendedor no autorizado en el catálogo reservado.');
- const prices={};for(const p of c.products.filter(p=>p.active))prices[p.id]={price_cents:customer.customer_type==='wholesale'?p.wholesale_price_cents:p.price_cents,unit:p.unit};
+ const prices={};for(const p of c.products.filter(p=>p.active))prices[p.id]={price_cents:catalogPrice(p,customer.customer_type),unit:p.unit};
  const old=db.prepare('SELECT * FROM sale_drafts WHERE id=?').get(event.id);
  if(old&&(old.user_id!==user.id||old.customer_id!==input.customer_id||old.agent_id!==input.agent_id||old.route_id!==r.route_id||old.customer_type!==(customer.customer_type||'normal')||old.prices!==JSON.stringify(prices)))fail(409,'Referencia de venta utilizada.');
  if(!old)db.prepare('INSERT INTO sale_drafts VALUES (?,?,?,?,?,?,?,?,?)').run(event.id,user.id,agent.id,customer.id,r.route_id,customer.customer_type||'normal',JSON.stringify(prices),digest(JSON.stringify({customer_id:customer.id,agent_id:agent.id})),event.created_at);
@@ -47,4 +48,4 @@ export function ingestRouteSale(db,user,deviceId,event){
  return {id:sale.id,total_cents:sale.total_cents,cloud_number:sale.number,receipt_number:sale.snapshot.receipt_number};
 }
 
-export function ensureReservedDraft(db,user,deviceId,input){const r=activeReservation(db,user,deviceId);if(!r)return;const c=JSON.parse(r.payload),client=c.customers.find(x=>x.id===input.customer_id&&x.active),agent=c.agents.find(x=>x.id===input.agent_id);if(!client||!agent)fail(403,'Cliente o vendedor fuera de la reserva.');const prices={};for(const p of c.products.filter(x=>x.active))prices[p.id]={price_cents:client.customer_type==='wholesale'?p.wholesale_price_cents:p.price_cents,unit:p.unit};if(!db.prepare('SELECT 1 FROM sale_drafts WHERE id=?').get(input.draft_id))db.prepare('INSERT INTO sale_drafts VALUES(?,?,?,?,?,?,?,?,?)').run(input.draft_id,user.id,agent.id,client.id,r.route_id,client.customer_type||'normal',JSON.stringify(prices),digest(JSON.stringify({customer_id:client.id,agent_id:agent.id})),now());}
+export function ensureReservedDraft(db,user,deviceId,input){const r=activeReservation(db,user,deviceId);if(!r)return;const c=JSON.parse(r.payload),client=c.customers.find(x=>x.id===input.customer_id&&x.active),agent=c.agents.find(x=>x.id===input.agent_id);if(!client||!agent)fail(403,'Cliente o vendedor fuera de la reserva.');const prices={};for(const p of c.products.filter(x=>x.active))prices[p.id]={price_cents:catalogPrice(p,client.customer_type),unit:p.unit};if(!db.prepare('SELECT 1 FROM sale_drafts WHERE id=?').get(input.draft_id))db.prepare('INSERT INTO sale_drafts VALUES(?,?,?,?,?,?,?,?,?)').run(input.draft_id,user.id,agent.id,client.id,r.route_id,client.customer_type||'normal',JSON.stringify(prices),digest(JSON.stringify({customer_id:client.id,agent_id:agent.id})),now());}
