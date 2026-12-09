@@ -3,7 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {Pressable, Switch, Text, View} from 'react-native';
 import {Feather} from '@expo/vector-icons';
 import {DeviceSettings,CloudDevices} from './DeviceSettings';
-import {api, API_URL} from './api';
+import {api, API_URL, downloadProtected} from './api';
 import {Badge, Button, Card, Choice, Confirm, Divider, Field, Header, Logo, Page, Segmented, colors, date, initials, styles} from './ui';
 import type {Settings, User, Platform} from './types';
 import type {Run} from '../App';
@@ -22,7 +22,7 @@ const ACTIONS: Record<string, string> = {
   'customer.route':'Cambió la ruta del cliente', 'collection.create':'Registró un abono', 'collection.reverse':'Revirtió un abono', 'sale.void':'Anuló una venta',
   'agent.create':'Creó un vendedor', 'agent.update':'Editó un vendedor', 'user.update':'Editó un usuario', 'cash.admin_close_batch':'Realizó un cierre administrativo',
   'device.register':'Autorizó un equipo', 'device.revoke':'Revocó un equipo', 'sync.accept':'Sincronizó una operación',
-  'auth.login': 'Inició sesión', 'auth.logout': 'Cerró sesión',
+  'auth.login': 'Inició sesión', 'auth.logout': 'Cerró sesión', 'backup.create': 'Creó una copia de seguridad', 'backup.download': 'Descargó una copia de seguridad',
 };
 
 export function SettingsScreen({user, settings, platforms, run, refresh, busy, logout, onBack}: Props) {
@@ -78,6 +78,10 @@ export function SettingsScreen({user, settings, platforms, run, refresh, busy, l
         <UsersPanel onUsersChange={setUsers} currentUser={user} run={run} busy={busy} refresh={refresh}/>
       </Group>
 
+      <Group id="backups" open={open} onToggle={setOpen} icon="shield" title="Copias de seguridad" subtitle="Automáticas cada día · se guardan 14 días">
+        <BackupsPanel run={run} busy={busy}/>
+      </Group>
+
       <Group id="audit" open={open} onToggle={setOpen} icon="activity" title="Actividad reciente" subtitle="Quién hizo qué y cuándo">
         {audit === null ? <Button title="Consultar últimos eventos" variant="secondary" disabled={busy} onPress={() => run(async () => setAudit(await api<Audit[]>('/audit')))}/>
           : audit.slice(0, 60).map(a => <View key={a.id} style={{gap: 1}}><Text style={{color: colors.ink, fontWeight: '600'}}>{ACTIONS[a.action] || 'Actividad registrada'}</Text><Text style={styles.small}>{a.actor_name || 'Configuración inicial'} · {date(a.created_at)}</Text></View>)}
@@ -101,4 +105,26 @@ function Group({id, open, onToggle, icon, title, subtitle, children}: {id: strin
     </Pressable>
     {on && <View style={{padding: 16, paddingTop: 0, gap: 14}}><Divider/>{children}</View>}
   </Card>;
+}
+
+type Backup = {name: string; size: number; created_at: string};
+/** Copias diarias del servidor: ver la más reciente, crear una al momento y descargarlas para guardarlas fuera (Drive, USB). */
+function BackupsPanel({run, busy}: {run: Run; busy: boolean}) {
+  const [data, setData] = useState<{keep_days: number; backups: Backup[]} | null>(null);
+  const load = async () => setData(await api('/backups'));
+  useEffect(() => { run(load); }, []);
+  const size = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  const last = data?.backups[0];
+  const today = last && new Date(last.created_at).toDateString() === new Date().toDateString();
+  return <>
+    <Text style={styles.body}>El servidor guarda una copia completa cada día (ventas, cartera, cierres e inventario) y conserva las de los últimos {data?.keep_days ?? 14} días. Descarga una de vez en cuando y guárdala fuera del servidor: en Drive o en una USB.</Text>
+    {data && (last
+      ? <View style={[styles.row, {padding: 10, borderRadius: 10, backgroundColor: today ? colors.greenSoft : colors.orangeSoft}]}><Feather name={today ? 'check-circle' : 'alert-triangle'} size={16} color={today ? colors.greenDark : colors.orange}/><Text style={[styles.body, {flex: 1, fontSize: 15}]}>Última copia: {date(last.created_at)}</Text></View>
+      : <Text style={styles.small}>Aún no hay copias. La primera se crea al iniciar el servidor actualizado.</Text>)}
+    <Button title="Crear copia ahora" icon="save" variant="secondary" disabled={busy} onPress={() => run(async () => { await api('/backups', 'POST', {}); await load(); }, 'Copia de seguridad creada')}/>
+    {data?.backups.slice(0, 7).map(b => <View key={b.name} style={[styles.row, {gap: 8}]}>
+      <View style={{flex: 1}}><Text style={[styles.body, {fontSize: 15}]}>{date(b.created_at)}</Text><Text style={styles.small}>{size(b.size)}</Text></View>
+      <Button title="Descargar" icon="download" size="sm" variant="outline" disabled={busy} onPress={() => run(() => downloadProtected(`/backups/${b.name}`, b.name, 'application/vnd.sqlite3'))}/>
+    </View>)}
+  </>;
 }

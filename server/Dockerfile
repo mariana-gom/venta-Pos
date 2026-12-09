@@ -5,6 +5,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY src ./src
 COPY assets ./assets
+# Paquete firmado de actualización automática de la app (npm run publish:update).
+COPY updates ./updates
 RUN mkdir -p /data && chown -R node:node /app /data
 USER node
 EXPOSE 4317

@@ -28,6 +28,7 @@ import {SettingsScreen} from './src/SettingsScreen';
 import {MenuScreen} from './src/MenuScreen';
 import {AccountSheet} from './src/AccountSheet';
 import {rememberLogin} from './src/credentials';
+import {UpdateBanner} from './src/UpdateBanner';
 import {Garland,SantaHat,isChristmasSeason} from './src/Christmas';
 // Cinco pestañas caben desde 320 px. Vender es la acción principal (botón morado); la sección actual se marca con la barra superior y el texto.
 // Lo diario queda a un toque; el resto de módulos vive en "Más", agrupado por tarea.
@@ -90,6 +91,7 @@ function Main(){
    </Pressable>
   </View>
   {season&&<Garland/>}
+  <UpdateBanner/>
   {narrow&&state&&state.tone!=='green'&&<View testID="sync-status" accessibilityLiveRegion="polite" style={local.syncStrip}><Feather name={state.icon} size={13} color={stateColor}/><Text numberOfLines={1} style={[local.syncText,{color:stateColor,fontSize:12}]}>{state.text}</Text></View>}
   <View style={{flex:1}}>
    <ProgressBar active={busy}/>

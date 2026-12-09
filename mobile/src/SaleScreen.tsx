@@ -3,7 +3,7 @@ import {SaleWorkspaceContext,useDraftField} from './SaleWorkspace';
 import {offlineEnabled,onlineOnly} from './offline/runtime';
 import {useSyncStatus} from './DeviceSettings';
 import {SearchSelect} from './SearchSelect';
-import React, {useContext,useEffect, useMemo, useRef, useState} from 'react';
+import React, {Fragment,useContext,useEffect, useMemo, useRef, useState} from 'react';
 import {ScrollView,Platform, Pressable, Text, View, TextInput, Switch} from 'react-native';
 import {Feather} from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
@@ -29,16 +29,19 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   const [customer, setCustomer] = useDraftField('customer',''), [pickCustomer, setPickCustomer] = useState(false), [customerSearch, setCustomerSearch] = useDraftField('customerSearch',''), [newCustomer, setNewCustomer] = useState(false), [name, setName] = useDraftField('name',''), [city, setCity] = useDraftField('city','');
   const [draft,setDraft]=useDraftField<any>('draft',null),[hasInitial,setHasInitial]=useDraftField('hasInitial',false),[reference,setReference]=useDraftField('reference',''),[mixed,setMixed]=useDraftField<{method:string;amount:string;reference:string}[]>('mixed',[{method:'cash',amount:'',reference:''}]),[referenceErrors,setReferenceErrors]=useState<string[]>([]),[checkedRefs,setCheckedRefs]=useState('');
   const [priorAmount,setPriorAmount]=useDraftField('priorAmount',''),[priorMethod,setPriorMethod]=useDraftField('priorMethod','cash'),[priorReference,setPriorReference]=useDraftField('priorReference',''),[priorEnabled,setPriorEnabled]=useDraftField('priorEnabled',false),[priorDebt,setPriorDebt]=useDraftField('priorDebt',0);
+  // Atajos de venta rápida (opcionales: si fallan, la venta sigue igual).
+  const [suggest,setSuggest]=useState<{frequent:string[];recent_customers:string[];last_order:{created_at:string;items:{product_id:string;name:string;unit:string;quantity_milli:number}[]}|null}>({frequent:[],recent_customers:[],last_order:null});
   const [agents,setAgents]=useState<Agent[]>([]),[agent,setAgent]=useDraftField('agent',''),[newType,setNewType]=useDraftField('newType','normal');
   useEffect(()=>{if(active)run(async()=>setAgents(await api<Agent[]>('/agents')));},[active,userId]);
   const customerType=customers.find(c=>c.id===customer)?.customer_type||'normal';
+  useEffect(()=>{if(!active)return;let live=true;api<typeof suggest>('/sale-suggestions'+(customer?'?customer_id='+encodeURIComponent(customer):'')).then(r=>{if(live)setSuggest(r);}).catch(()=>undefined);return ()=>{live=false;};},[active,customer]);
   const products=useMemo(()=>rawProducts.filter(p=>p.active&&(localFirst||p.stock_milli!==null&&p.stock_milli>0)).map(p=>({...p,price_cents:draft?(draft.prices[p.id]?.price_cents||0):catalogPrice(p,customerType)||0})),[rawProducts,customerType,draft,localFirst]);
   const [editing, setEditing] = useState<Product | null>(null), [qtyText, setQtyText] = useDraftField('qtyText','');
   const [pay, setPay] = useDraftField('pay',''), [received, setReceived] = useDraftField('received','');
   const [ready, setReady] = useState(false), [pending, setPending] = useState<Record<string, unknown> | null>(null), [done, setDone] = useState<{sale: Sale; change: number | null} | null>(null);
   // Bloqueo síncrono: un doble toque no alcanza a crear dos ventas aunque React aún no haya deshabilitado el botón.
   const confirming = useRef(false),startingDraft=useRef(false);
-  const [scanMessage,setScanMessage]=useState('');
+  const [scanMessage,setScanMessage]=useState(''),[priceMessage,setPriceMessage]=useState('');
   useEffect(()=>{void enableScanner(active).catch(e=>setScanMessage(e.message));return ()=>{void enableScanner(false).catch(()=>{});};},[active]);
   useEffect(()=>{const subscription=onBarcode(code=>{if(!active)return;if(editing||pickCustomer||view==='pay'||done||pending){setScanMessage('Confirma o cierra el formulario actual antes de escanear el siguiente producto.');return;}const p=products.find(p=>p.active&&p.codes?.some(c=>c.code.toLowerCase()===code.trim().toLowerCase()));if(p){setScanMessage('');setView('catalog');openQuantity(p);}else{setQuery(code);setScanMessage(`No hay un producto con el código ${code}.`);}});return ()=>subscription?.remove();},[active,editing,pickCustomer,view,done,pending,products,cart,agent,customer]);
   const searchInput=useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -113,6 +116,21 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
   const editShort = !localFirst && editing && editMilli !== null && editing.stock_milli !== null && editMilli+(workspace?.otherCommitted[editing.group_id||editing.id]||0) + cart.filter(l=>editing.group_id?l.product.group_id===editing.group_id:l.product.id===editing.id).reduce((n,l)=>n+(parseQuantity(l.quantity,l.product.unit)||0),0)> editing.stock_milli;
   function saveQuantity() { if (editing && editMilli !== null && !editShort) { setLine(editing, quantityText(editMilli+(inCart(editing.id)?.milli||0))); setEditing(null);setQuery(''); } }
 
+  /** Carga el último pedido del cliente con los precios vigentes de hoy; omite lo que no está disponible. Las cantidades quedan editables. */
+  function repeatLastOrder(){
+    const order=suggest.last_order;if(!order)return;const skipped:string[]=[];
+    setCart(current=>{const next=[...current];for(const item of order.items){const product=products.find(p=>p.id===item.product_id);if(!product||product.price_cents<=0||(!localFirst&&product.stock_milli===0)){skipped.push(item.name);continue;}if(!next.some(l=>l.product.id===product.id))next.push({product,quantity:quantityText(item.quantity_milli)});}return next;});
+    setScanMessage(skipped.length?`No disponibles hoy: ${[...new Set(skipped)].join(', ')}.`:'');setView('cart');
+  }
+  /** Trae precios y productos vigentes sin cancelar la venta: conserva cliente, vendedor y carrito, y avisa qué cambió. */
+  async function refreshPrices(){
+    await refresh();
+    if(!draft||offlineReady||localFirst){setPriceMessage('Catálogo actualizado.');return;}
+    const next=await api<any>(`/sale-drafts/${draft.id}/refresh`,'POST',{});
+    const changes=cart.map(l=>{const before=draft.prices[l.product.id]?.price_cents,after=next.prices[l.product.id]?.price_cents;return after===undefined?`${l.product.name}: ya no está disponible`:before!==after?`${l.product.name}: ${cop(before||0)} → ${cop(after)}`:'';}).filter(Boolean);
+    setDraft(next);
+    setPriceMessage(changes.length?`Precios actualizados. ${changes.join(' · ')}`:'Precios y productos al día. Tu venta no cambió.');
+  }
   async function chooseCustomer(id:string){if(startingDraft.current)return;if(draft)throw new Error('El cliente está fijo. Inicia una venta nueva para cambiarlo.');startingDraft.current=true;try{const d=await api<any>('/sale-drafts','POST',{customer_id:id,agent_id:agent,request_key:Crypto.randomUUID()});setDraft(d);setCustomer(id);if(!offlineReady&&!localFirst){const account=await api<any>('/accounts/'+id);setPriorDebt(account.balance_cents||0);}else setPriorDebt((customers.find(c=>c.id===id) as any)?.balance_cents||0);setPickCustomer(false);}finally{startingDraft.current=false;}}
   function reset() {if(workspace){run(workspace.cancel);return;}setPriorEnabled(false);setPriorAmount('');setPriorReference('');setPriorDebt(0);setDraft(null);setHasInitial(false);setReference('');setMixed([{method:'cash',amount:'',reference:''}]);setCredit(false);setCart([]); setPay(''); setReceived(''); setView('catalog'); setQuery(''); setCustomer(''); setLimit(PAGE); }
   async function confirm() {
@@ -209,6 +227,8 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
     <Page scrollRef={scroll} footer={keyboard&&view==='catalog'?undefined:footer} testID="sale-screen">
       {draft&&!keyboard&&<Button title="Cancelar venta e iniciar otra" variant="ghost" onPress={()=>setClearCart(true)}/>}
       {!!scanMessage&&<Banner tone="orange" text={scanMessage} onClose={()=>setScanMessage('')}/>}
+      {!!priceMessage&&<Banner tone="green" text={priceMessage} onClose={()=>setPriceMessage('')}/>}
+      {!!draft&&view!=='pay'&&!keyboard&&<Button title="Actualizar precios y productos" icon="refresh-cw" size="sm" variant="secondary" disabled={busy} onPress={()=>run(refreshPrices)} testID="refresh-prices"/>}
       {view === 'pay' ? <>
         <Pressable accessibilityRole="button" onPress={() => setView('catalog')} style={[styles.row, {justifyContent: 'flex-start', gap: 6, minHeight: 44}]} hitSlop={8}><Feather name="arrow-left" size={18} color={colors.accentDark}/><Text style={styles.link}>Seguir agregando productos</Text></Pressable>
         <View style={{gap: 2}}><Text style={styles.small}>Total a cobrar</Text><Text accessibilityRole="header" testID="pay-total" numberOfLines={1} style={[styles.metric, {fontSize: fitSize(cop(total), 32, 10)}]}>{cop(total)}</Text></View>
@@ -216,7 +236,7 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
 
         {!customer && <View style={[styles.fieldErrorRow, {marginTop: -6}]}><Feather name="info" size={14} color={colors.orange}/><Text style={[styles.small, {color: colors.orange, flex: 1}]}>Elige el cliente para poder confirmar.</Text></View>}
         <Card>
-          <View style={styles.row}><Text style={styles.sectionTitle}>Productos</Text><Pressable accessibilityRole="button" onPress={() => setView('cart')} hitSlop={12}><Text style={styles.link}>Editar</Text></Pressable></View>
+          <View style={styles.row}><Text style={styles.sectionTitle}>Productos</Text><View style={[styles.row,{gap:16}]}><Pressable accessibilityRole="button" disabled={busy} onPress={() => run(refreshPrices)} hitSlop={12} testID="refresh-prices-pay"><Text style={styles.link}>Actualizar precios</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setView('cart')} hitSlop={12}><Text style={styles.link}>Editar</Text></Pressable></View></View>
           {lines.map(l => <View key={l.product.id} style={[styles.row, {alignItems: 'flex-start'}]}>
             <View style={{flex: 1}}><Text style={{color: colors.ink, fontWeight: '600', fontSize: 15}}>{l.product.name}</Text><Text style={styles.small}>{l.milli ? quantityLabel(l.milli, l.product.unit) : '—'} × {cop(l.product.price_cents)}{l.product.unit === 'kg' ? '/kg' : ''}</Text></View>
             <Text style={[styles.money, {fontSize: 15}]}>{cop(l.subtotal)}</Text>
@@ -263,9 +283,10 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
         {view === 'catalog' ? <>
           <View style={[styles.row, {gap: 8}]}>
             <View style={{flex: 1}}><SearchBar inputRef={searchInput} value={query} onChange={t=>{setQuery(t);setLimit(PAGE);}} onSubmit={scan} placeholder="Buscar producto o leer código" testID="product-search"/></View>
-            <IconButton icon="refresh-cw" label="Actualizar precios y existencias" onPress={() => run(refresh, 'Precios actualizados')} disabled={busy}/>
+            <IconButton icon="refresh-cw" label="Actualizar precios y productos" onPress={() => run(refreshPrices)} disabled={busy} testID="refresh-prices-search"/>
           </View>
-          {visible.length === 0 && (cart.length===0||!!query.trim()) && <Empty icon="search" title={!query?'Busca un producto':products.length?'Sin resultados':'Aún no hay productos'} text={!query?'Escribe parte del nombre o lee el código de barras.':`No encontramos “${query}”. Revisa la escritura o prueba con otra palabra.`}/>}
+          {!query.trim()&&!!draft&&<QuickPicks order={suggest.last_order} frequent={suggest.frequent.map(id=>products.find(p=>p.id===id)).filter((p):p is Product=>!!p&&p.price_cents>0&&(localFirst||p.stock_milli!==0)).slice(0,6)} inCart={id=>!!inCart(id)} onRepeat={repeatLastOrder} onPick={openQuantity}/>}
+          {visible.length === 0 && (cart.length===0||!!query.trim()) && !(draft&&!query.trim()&&(suggest.last_order||suggest.frequent.length)) && <Empty icon="search" title={!query?'Busca un producto':products.length?'Sin resultados':'Aún no hay productos'} text={!query?'Escribe parte del nombre o lee el código de barras.':`No encontramos “${query}”. Revisa la escritura o prueba con otra palabra.`}/>}
           <View style={{gap: 8}}>
             {visible.slice(0, limit).map(p => {
               const line = inCart(p.id), out = (!localFirst&&p.stock_milli === 0)||p.price_cents<=0;
@@ -332,12 +353,13 @@ export function SaleScreen({route,userId, active, session, products:rawProducts,
       </> : <>
         <SearchBar value={customerSearch} onChange={setCustomerSearch} placeholder="Buscar por nombre o ciudad" testID="customer-search"/>
         {customerMatches.length === 0 && <Text style={[styles.muted, {textAlign: 'center', paddingVertical: 12}]}>{customers.length ? 'Ningún cliente coincide. Créalo con el botón de abajo.' : 'Todavía no hay clientes. Crea el primero.'}</Text>}
-        <View>{customerMatches.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.name}, ${c.city}`} onPress={() => run(()=>chooseCustomer(c.id))}
+        {!customerSearch.trim()&&suggest.recent_customers.some(id=>customerMatches.some(c=>c.id===id))&&<Text style={[styles.label,{marginTop:4}]}>Recientes</Text>}
+        <View>{(customerSearch.trim()?customerMatches:[...suggest.recent_customers.map(id=>customerMatches.find(c=>c.id===id)).filter((c):c is Customer=>!!c),...customerMatches.filter(c=>!suggest.recent_customers.includes(c.id))]).map((c,i) => <Fragment key={c.id}>{!customerSearch.trim()&&i===suggest.recent_customers.filter(id=>customerMatches.some(x=>x.id===id)).length&&i>0&&<Text style={[styles.label,{marginTop:12}]}>Todos los clientes</Text>}<Pressable accessibilityRole="button" accessibilityLabel={`${c.name}, ${c.city}`} onPress={() => run(()=>chooseCustomer(c.id))}
           style={({pressed}) => [{flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line, minHeight: 56}, pressed && {backgroundColor: colors.accentSoft}]}>
           <View style={{width: 36, height: 36, borderRadius: 18, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center'}}><Text style={{fontWeight: '800', color: colors.accent}}>{c.name[0]?.toUpperCase()}</Text></View>
           <View style={{flex: 1}}><Text style={{fontSize: 15, fontWeight: '700', color: colors.ink}}>{c.name}</Text><Text style={styles.small}>{c.city}</Text></View>
           {c.id === customer && <Feather name="check-circle" size={20} color={colors.accent}/>}
-        </Pressable>)}</View>
+        </Pressable></Fragment>)}</View>
       </>}
     </Sheet>
   </>;
@@ -353,5 +375,25 @@ function StatusRow({ok, text}: {ok?: boolean; text: string}) {
   return <View style={[styles.row, {justifyContent: 'flex-start', gap: 8, alignItems: 'flex-start'}]}>
     <Feather name={ok ? 'check-circle' : 'clock'} size={16} color={ok ? colors.greenDark : colors.muted} style={{marginTop: 2}}/>
     <Text style={[styles.muted, {flex: 1}]}>{text}</Text>
+  </View>;
+}
+/** Venta rápida: repetir el último pedido del cliente y los productos más vendidos de la ruta, a un toque. */
+function QuickPicks({order, frequent, inCart, onRepeat, onPick}: {order: {created_at: string; items: {product_id: string; name: string; unit: string; quantity_milli: number}[]} | null; frequent: Product[]; inCart: (id: string) => boolean; onRepeat: () => void; onPick: (p: Product) => void}) {
+  if (!order && !frequent.length) return null;
+  const summary = order ? order.items.slice(0, 3).map(i => `${quantityLabel(i.quantity_milli, i.unit)} ${i.name}`).join(' · ') + (order.items.length > 3 ? ` y ${order.items.length - 3} más` : '') : '';
+  return <View style={{gap: 12}} testID="quick-picks">
+    {order && <Card style={{gap: 8, padding: 14}}>
+      <View style={[styles.row, {justifyContent: 'flex-start', gap: 8}]}><Feather name="rotate-ccw" size={16} color={colors.accentDark}/><Text style={[styles.sectionTitle, {flex: 1}]}>Último pedido · {new Date(order.created_at).toLocaleDateString('es-CO', {day: 'numeric', month: 'short'})}</Text></View>
+      <Text numberOfLines={2} style={styles.muted}>{summary}</Text>
+      <Button title="Repetir pedido" icon="copy" variant="secondary" onPress={onRepeat} testID="repeat-order"/>
+    </Card>}
+    {!!frequent.length && <View style={{gap: 8}}>
+      <Text style={styles.sectionTitle}>Más vendidos</Text>
+      <View style={[styles.wrap, {gap: 8}]}>{frequent.map(p => <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`Agregar ${p.name}`} onPress={() => onPick(p)} testID={`frequent-${p.name}`}
+        style={({pressed}) => [{flexGrow: 1, flexBasis: '45%', minHeight: 60, borderRadius: 12, borderWidth: inCart(p.id) ? 2 : 1, borderColor: inCart(p.id) ? colors.accent : colors.line, backgroundColor: colors.white, padding: 10, gap: 2, justifyContent: 'center'}, pressed && {backgroundColor: colors.subtle}]}>
+        <Text numberOfLines={2} style={{fontSize: 14, fontWeight: '700', color: colors.ink}}>{p.name}</Text>
+        <Text style={[styles.small, {fontVariant: ['tabular-nums']}]}>{cop(p.price_cents)} / {p.unit === 'kg' ? 'kg' : 'und'}</Text>
+      </Pressable>)}</View>
+    </View>}
   </View>;
 }

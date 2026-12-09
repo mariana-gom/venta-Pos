@@ -17,7 +17,8 @@
     "dev": "node scripts/dev.mjs",
     "build:android": "node scripts/build-android.mjs",
     "test:offline": "node --test server/test/offline.test.js",
-    "doctor": "npx expo-doctor mobile"
+    "doctor": "npx expo-doctor mobile",
+    "publish:update": "node scripts/publish-update.mjs"
   },
   "engines": {
     "node": "^24.3.0 || >=26.0.0"

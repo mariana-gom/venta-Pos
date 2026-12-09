@@ -2,7 +2,7 @@
   "expo": {
     "name": "DOK POLLO MC",
     "slug": "venta-pos",
-    "version": "1.5.6",
+    "version": "1.6.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "ventapos",
@@ -16,7 +16,7 @@
     "android": {
       "package": "com.ventapos.mobile",
       "allowBackup": false,
-      "versionCode": 27
+      "versionCode": 28
     },
     "plugins": [
       "expo-secure-store",
@@ -43,6 +43,18 @@
       "android",
       "web"
     ],
-    "icon": "./assets/brand/dok-pollo-mc.png"
+    "icon": "./assets/brand/dok-pollo-mc.png",
+    "runtimeVersion": "dok-1",
+    "updates": {
+      "enabled": true,
+      "url": "https://backend-pos.dromos.co/api/updates/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
+    }
   }
 }

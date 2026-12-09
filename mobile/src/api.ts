@@ -62,6 +62,15 @@ export async function documentAction(path:string,width:58|80,action:'share'|'pri
  if(result.status!==200)throw new ApiError('No se pudo descargar el comprobante. Revisa la conexión e inténtalo nuevamente.',result.status,`HTTP ${result.status} · GET ${path}/pdf`);
  {if(!await Sharing.isAvailableAsync())throw new Error('Este celular no permite compartir archivos.');await Sharing.shareAsync(result.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:action==='open'?'Abrir o guardar comprobante':'Compartir comprobante'});}
 }
+/** Descarga un archivo protegido (copias de seguridad) y lo comparte/guarda con el diálogo del sistema. */
+export async function downloadProtected(path:string,name:string,mimeType='application/octet-stream'){
+ const url=`${API_URL}/api${path}`;
+ if(Platform.OS==='web'){const response=await fetch(url,{headers:{Authorization:`Bearer ${token}`}});if(!response.ok)throw new ApiError('No se pudo descargar el archivo. Inténtalo nuevamente.',response.status,`HTTP ${response.status} · GET ${path}`);const uri=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=uri;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(uri),60000);return;}
+ const result=await FileSystem.downloadAsync(url,FileSystem.cacheDirectory+name,{headers:{Authorization:`Bearer ${token}`}});
+ if(result.status!==200)throw new ApiError('No se pudo descargar el archivo. Revisa la conexión e inténtalo nuevamente.',result.status,`HTTP ${result.status} · GET ${path}`);
+ if(!await Sharing.isAvailableAsync())throw new Error('Este celular no permite compartir archivos.');
+ await Sharing.shareAsync(result.uri,{mimeType,dialogTitle:'Guardar copia de seguridad'});
+}
 export async function readPending(userId:string):Promise<Record<string,unknown>|null>{
  if(offlineEnabled){const local=await readDraftRequest(userId);if(local)return local;const legacy=await SecureStore.getItemAsync(`pos-pending-${userId}`);if(legacy){const pending=JSON.parse(legacy);await saveDraftRequest(userId,pending);await SecureStore.deleteItemAsync(`pos-pending-${userId}`);return pending;}return null;}
  const key=`pos-pending-${userId}`;const value=Platform.OS==='web'?localStorage.getItem(key):await SecureStore.getItemAsync(key);return value?JSON.parse(value):null;

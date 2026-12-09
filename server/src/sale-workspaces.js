@@ -23,7 +23,8 @@ export function saveWorkspace(db,user,id,input,unverified=false){return transact
  if(previous&&input.revision<=previous.revision){if(input.revision===previous.revision&&JSON.stringify(input.payload)===previous.payload)return previous;fail(409,'Hay una versión más reciente de esta venta pendiente.');}
  const d=input.draft_id?db.prepare('SELECT * FROM sale_drafts WHERE id=? AND user_id=? AND route_id=?').get(input.draft_id,user.id,route.id):null;
  if(input.draft_id&&!d)fail(403,'Borrador de facturación no autorizado.');
- if(previous?.draft_id&&previous.draft_id!==input.draft_id)fail(409,'No puedes cambiar el cliente de la venta pendiente.');
+ // Solo se acepta otro borrador si es la actualización de precios del mismo cliente y vendedor.
+ if(previous?.draft_id&&previous.draft_id!==input.draft_id){const old=db.prepare('SELECT customer_id,agent_id,user_id FROM sale_drafts WHERE id=?').get(previous.draft_id);if(!d||!old||old.user_id!==d.user_id||old.customer_id!==d.customer_id||old.agent_id!==d.agent_id)fail(409,'No puedes cambiar el cliente de la venta pendiente.');}
  if(input.payload.items.length&&!d)fail(400,'Selecciona vendedor y cliente antes de agregar productos.');
  if(!unverified)validateWorkspaceStock(db,route.id,opening.id,input.payload.items,input.draft_id);
  const at=now();db.prepare(`INSERT INTO sale_workspaces VALUES(?,?,?,?,?,?,?,'active',?,?,?) ON CONFLICT(id) DO UPDATE SET draft_id=excluded.draft_id,revision=excluded.revision,payload=excluded.payload,updated_at=excluded.updated_at`).run(id,user.id,route.id,opening.id,input.device_id,input.draft_id||null,input.revision,JSON.stringify(input.payload),at,at);

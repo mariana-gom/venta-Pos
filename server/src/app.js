@@ -1,11 +1,14 @@
 import {mountPendingSales} from './pending-sales.js';
+import {mountBackups} from './backups.js';
+import {mountSuggestions} from './suggestions.js';
+import {mountUpdates} from './updates.js';
 import {mountWorkspaces} from './sale-workspaces.js';
 import {invoiceFilename} from './document-name.js';
 import {paymentsFor} from './payments.js';
 import {mountExpenses} from './cash-expenses.js';
 import {dataGeneration} from './data-generation.js';
 import {normalizedReference} from './payments.js';
-import {startSale} from './sale-drafts.js';
+import {startSale,refreshSaleDraft} from './sale-drafts.js';
 import {setCustomerRoute} from './route-operations.js';
 import {mountBusiness,customerView,typeFor,dayOf} from './business.js';
 import {mountUsers} from './users.js';
@@ -32,6 +35,8 @@ export function createApp(db) {
   if(req.method==='OPTIONS')return res.sendStatus(204);next();
  });
  app.use(express.json({limit:'256kb',inflate:false}));
+ // Actualizaciones de la app: antes de no-store y de la autenticación (las consulta el teléfono al abrir).
+ mountUpdates(app);
  const noCache=(req,res,next)=>{res.set('Cache-Control','no-store');next();};app.use(noCache);
  app.get('/health',(_,res)=>res.json({ok:true}));
  app.get('/api/data-generation',(_,res)=>res.json({generation:dataGeneration(db)}));
@@ -65,8 +70,9 @@ export function createApp(db) {
   const result=transaction(db,()=>{db.prepare(`UPDATE settings SET business_name=?,paper_width=?${fields.map(f=>`,${f}=?`).join('')} WHERE id=1`).run(req.input.business_name,req.input.paper_width,...fields.map(f=>req.input[f]));audit(db,req.user.id,'settings.update','1',req.input);return db.prepare(settingsQuery).get();});res.json(result);
  });
  app.get('/api/payment-reference',(req,res)=>res.json({duplicate:!!db.prepare('SELECT 1 FROM payment_references WHERE platform_id=? AND normalized_reference=?').get(String(req.query.platform_id||''),normalizedReference(req.query.reference))}));
+ app.post('/api/sale-drafts/:id/refresh',(req,res)=>res.json(refreshSaleDraft(db,req.user,String(req.params.id))));
  app.post('/api/sale-drafts',validate(z.object({customer_id:z.string().uuid(),agent_id:z.string().uuid(),request_key:z.string().uuid()})),(req,res)=>res.json(startSale(db,req.user,req.input)));
- mountBusiness(app,db);mountWorkspaces(app,db);mountPendingSales(app,db);
+ mountBusiness(app,db);mountWorkspaces(app,db);mountPendingSales(app,db);mountBackups(app,db);mountSuggestions(app,db);
  mountCommerce(app,db);
  app.get('/api/products',(req,res)=>res.json(productsFor(db,req.user)));
  const saveProduct=(req,res)=>res.json(transaction(db,()=>{

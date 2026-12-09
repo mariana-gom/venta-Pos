@@ -29,3 +29,6 @@ mobile/android/
 mobile/ios/
 mobile/modules/*/android/build/
 mobile/modules/*/android/.gradle/
+
+# Llave privada para firmar actualizaciones automáticas: nunca se sube.
+secrets/
