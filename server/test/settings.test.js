@@ -19,8 +19,10 @@ test('Migración: agrega datos fiscales sin perder la configuración y solo reem
    old.exec('CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK(id=1), business_name TEXT NOT NULL, paper_width INTEGER NOT NULL CHECK(paper_width IN (58,80)))');
    old.prepare('INSERT INTO settings VALUES (1,?,58)').run(original);old.close();
    const db=openDatabase(path);const row=db.prepare('SELECT * FROM settings').get();
-   assert.equal(row.business_name,expected);assert.equal(row.paper_width,58);assert.equal(row.business_nit,'');assert.equal(row.business_city,'');
-   db.close();openDatabase(path).close();// Reabrir no vuelve a migrar ni falla.
+   assert.equal(row.business_name,expected);assert.equal(row.paper_width,58);assert.equal(row.business_nit,'1070958041-1');assert.equal(row.business_address,'Ruta El Rosal');assert.equal(row.business_city,'');
+   // Si el administrador borra el NIT, reabrir no lo vuelve a escribir.
+   db.prepare("UPDATE settings SET business_nit='' WHERE id=1").run();db.close();
+   const again=openDatabase(path);assert.equal(again.prepare('SELECT business_nit FROM settings').get().business_nit,'');again.close();
   }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

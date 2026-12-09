@@ -79,9 +79,7 @@ export function HistoryScreen({user, settings, run, busy, initialSale, initialCl
     <Header eyebrow="VENTA REGISTRADA" title={`Venta ${saleNumber(sale)}`} subtitle={date(sale.created_at)} right={<Badge text="Guardada" icon="check"/>}/>
     <Card>
       <InfoRow label="Cliente" value={sale.snapshot.customer_name} strong/>
-      {!!sale.snapshot.customer_nit && <InfoRow label="NIT" value={sale.snapshot.customer_nit}/>}
       <InfoRow label="Ciudad" value={sale.snapshot.customer_city}/>
-      {!!sale.snapshot.customer_address && <InfoRow label="Dirección" value={sale.snapshot.customer_address}/>}
       <InfoRow label="Vendedor" value={sale.snapshot.seller_name}/>
       {!!sale.session_number && <InfoRow label="Caja" value={`#${sale.session_number}`}/>}
       <InfoRow label="Fecha y hora" value={`${shortDate(sale.created_at)} · ${time(sale.created_at)}`}/>

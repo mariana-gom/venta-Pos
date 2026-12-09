@@ -28,3 +28,9 @@ test('Ticket: no expone UUID ni el número interno de venta, formato compacto y 
  assert.ok(ticketLines(sale).every(l=>l.length<=32));
  assert.equal(saleNumber({...sale,snapshot:{ticket_number:'legacy-device-id/42'}}),'P-09');
 });
+test('Factura: NIT y dirección de DOK POLLO MC debajo de COMPROBANTE DE VENTA; sin datos del cliente inventados',()=>{
+ const sale={id:'s',number:3,created_at:'2026-12-09T18:00:00Z',total_cents:800000,snapshot:{business_name:'DOK POLLO MC',business_nit:'1070958041-1',business_address:'Ruta El Rosal',receipt_number:'P-03',seller_name:'Ana',customer_name:'Miriam',customer_city:'El Rosal'},items:[{name:'Pollo',unit:'kg',price_cents:1600000,quantity_milli:500,subtotal_cents:800000}],payments:[{method:'cash',amount_cents:800000}]};
+ const text=ticketLines(sale).map(l=>l.trim()).join('\n');
+ assert.match(text,/COMPROBANTE DE VENTA\nNIT 1070958041-1\nRuta El Rosal\n/);
+ assert.doesNotMatch(text,/NIT: |Dirección:/);
+});

@@ -15,13 +15,15 @@ export function ticketLines(record,kind='sale',width=58){
  const center=value=>{const text=safe(value);if(text.length>columns)return add(text);lines.push(' '.repeat(Math.floor((columns-text.length)/2))+text);};
  const pair=(a,b)=>{a=safe(a);b=safe(b);if(a.length+b.length+1<=columns)add(a+' '.repeat(columns-a.length-b.length)+b);else{add(a);if(b.length>columns)add(b);else lines.push(b.padStart(columns,' '));}};
  const rule=(char='-')=>add(char.repeat(columns));
- if(kind!=='sale')center(businessName(s.business_name));if(s.business_nit)center('NIT '+s.business_nit);if(s.business_address)center(s.business_address);if(s.business_city)center(s.business_city);if(s.business_phone&&!s.business_whatsapp)center('Tel. '+s.business_phone);
+ if(kind!=='sale'){center(businessName(s.business_name));if(s.business_nit)center('NIT '+s.business_nit);if(s.business_address)center(s.business_address);if(s.business_city)center(s.business_city);}if(s.business_phone&&!s.business_whatsapp)center('Tel. '+s.business_phone);
  rule();center(kind==='sale'?(s.provisional?'VENTA PROVISIONAL':'COMPROBANTE DE VENTA'):'CIERRE DE CAJA');if(s.provisional){center('PENDIENTE DE VALIDACIÓN');center('DE STOCK Y PAGOS');}
+ // Factura: NIT y dirección del negocio justo debajo del título.
+ if(kind==='sale'){if(s.business_nit)center('NIT '+s.business_nit);if(s.business_address||s.business_city)center(s.business_address||s.business_city);}
  // El número de venta es interno (Historial); la factura del cliente no lo imprime. Los cierres conservan su número.
  if(kind!=='sale')center(`C-${String(record.number).padStart(2,'0')}`);
  center(new Intl.DateTimeFormat('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'}).format(new Date(record.created_at)));rule();
  if(kind==='sale'){
-  add('Vendedor: '+s.seller_name);add('Cliente: '+s.customer_name);if(s.customer_nit)add('NIT: '+s.customer_nit);if(s.customer_city)add(s.customer_city);if(s.customer_address)add('Dirección: '+s.customer_address);rule();
+  add('Vendedor: '+s.seller_name);add('Cliente: '+s.customer_name);if(s.customer_city)add(s.customer_city);rule();
   for(const i of record.items||[]){add(i.name.toUpperCase());add(`${qty(i.quantity_milli)} ${i.unit==='kg'?'KG':'UND'} x ${money(i.price_cents)}`);pair('Importe',money(i.subtotal_cents));add('');}
   rule('=');pair('TOTAL',money(record.total_cents));rule('=');
   for(const p of record.payments||[]){pair(p.method==='cash'?'EFECTIVO':p.platform_name||'ELECTRÓNICO',money(p.amount_cents));if(p.reference)add('Ref: '+p.reference);}

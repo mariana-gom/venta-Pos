@@ -27,6 +27,7 @@ import {OperationsScreen} from './src/OperationsScreen';
 import {SettingsScreen} from './src/SettingsScreen';
 import {MenuScreen} from './src/MenuScreen';
 import {AccountSheet} from './src/AccountSheet';
+import {rememberLogin} from './src/credentials';
 import {Garland,SantaHat,isChristmasSeason} from './src/Christmas';
 // Cinco pestañas caben desde 320 px. Vender es la acción principal (botón morado); la sección actual se marca con la barra superior y el texto.
 // Lo diario queda a un toque; el resto de módulos vive en "Más", agrupado por tarea.
@@ -67,7 +68,7 @@ function Main(){
  if(boot)return <SafeAreaView style={local.root}><View style={{flex:1,alignItems:'center',justifyContent:'center',gap:18}}><Logo width={120}/><Text style={styles.h2}>DOK POLLO MC</Text><ActivityIndicator color={colors.accent}/></View></SafeAreaView>;
  const errorBanner=error&&<View style={local.bannerWrap}><Banner title={error.title} text={error.text} detail={error.detail} onClose={()=>setError(null)}/></View>;
  if(!user)return <SafeAreaView style={[local.root,viewportHeight?{height:viewportHeight}:undefined]} edges={['top','left','right','bottom']}><StatusBar style="dark"/><ProgressBar active={busy}/>{errorBanner}
-  <LoginScreen busy={busy} onSubmit={(username,password)=>run(async()=>{const u=await signIn(username,password);setUser(u);setTab('home');await refresh();})}/></SafeAreaView>;
+  <LoginScreen busy={busy} onSubmit={(username,password,remember)=>run(async()=>{const u=await signIn(username,password);await rememberLogin(username,remember?password:null);setUser(u);setTab('home');await refresh();})}/></SafeAreaView>;
  const brand='DOK POLLO MC',narrow=width<360,state=sync&&syncSummary(sync);
  const stateColor=state?.tone==='green'?colors.green:state?.tone==='orange'?colors.orange:colors.muted;
  // En el cobro y con el teclado abierto se oculta la navegación: más espacio para el campo activo y la acción de continuar.

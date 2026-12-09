@@ -13,7 +13,6 @@ const PAGE = 40;
 export function CatalogScreen({products, customers, user, run, refresh, busy, initialTab, onBack}: Props) {
   const admin = user.role === 'admin';
   const [tab, setTab] = useState<'products' | 'customers'>(initialTab || (admin ? 'products' : 'customers')), [query, setQuery] = useState(''), [status, setStatus] = useState('active'), [limit, setLimit] = useState(PAGE);
-  const [nit, setNit] = useState(''), [address, setAddress] = useState('');
   const [editing, setEditing] = useState<string | null>(null), [name, setName] = useState(''), [price, setPrice] = useState(''), [unit, setUnit] = useState<'unit' | 'kg'>('unit'), [active, setActive] = useState(true), [tracks, setTracks] = useState(false), [stock, setStock] = useState(''), [city, setCity] = useState('');
   const [routes,setRoutes]=useState<{id:string;name:string;active:number}[]>([]),[customerRoute,setCustomerRoute]=useState('');useEffect(()=>{run(async()=>setRoutes(await api('/routes')));},[]);
   const [special,setSpecial]=useState(''),[wholesale,setWholesale]=useState(''),[customerType,setCustomerType]=useState('normal');
@@ -28,7 +27,7 @@ export function CatalogScreen({products, customers, user, run, refresh, busy, in
     setWholesale(item&&'price_cents' in item&&item.wholesale_price_cents?moneyInput(item.wholesale_price_cents):'');setCustomerType(item&&'city' in item?item.customer_type||'normal':'normal');
     setEditing(item ? item.id : 'new'); setName(item?.name || '');
     if (item && 'price_cents' in item) { setPrice(moneyInput(item.price_cents)); setUnit(item.unit); setActive(!!item.active); const stock=item.global_stock_milli===undefined?item.stock_milli:item.global_stock_milli;setTracks(stock!==null);setStock(stock===null?'':quantityText(stock)); }
-    else { setPrice(''); setUnit('unit'); setActive(true); setTracks(false); setStock(''); setCity(item && 'city' in item ? item.city : ''); setNit(item && 'city' in item ? item.nit || '0000000000' : '0000000000'); setAddress(item && 'city' in item ? item.address || item.city : ''); }
+    else { setPrice(''); setUnit('unit'); setActive(true); setTracks(false); setStock(''); setCity(item && 'city' in item ? item.city : ''); }
   }
   const priceCents = moneyToCents(price);
   // Existencias: 0 es válido (agotado); vacío con control activo no lo es.
@@ -38,7 +37,7 @@ export function CatalogScreen({products, customers, user, run, refresh, busy, in
     : {price: null, stock: null};
   const canSave = isProducts ? codes.some(c=>c.code.trim()) && !!name.trim() && priceCents !== null && priceCents > 0 && (!wholesale.trim()||!!moneyToCents(wholesale)) && (!(special.trim()||wholesale.trim())||!!moneyToCents(special.trim()||wholesale)) : !!name.trim() && !!city.trim()&&!!customerRoute;
   async function save() {
-    const body = isProducts ? {code:codes[0]?.code.trim(),name:name.trim(),price:normalizeMoney(price),wholesale_price:wholesale.trim()?normalizeMoney(wholesale):null,special_price:(special.trim()||wholesale.trim())?normalizeMoney(special.trim()||wholesale):null,unit,active,expected_updated_at:products.find(p=>p.id===editing)?.updated_at} : {name:name.trim(),city:city.trim(),nit:nit.trim()||'0000000000',address:address.trim()||city.trim(),customer_type:customerType,route_id:customerRoute};
+    const body = isProducts ? {code:codes[0]?.code.trim(),name:name.trim(),price:normalizeMoney(price),wholesale_price:wholesale.trim()?normalizeMoney(wholesale):null,special_price:(special.trim()||wholesale.trim())?normalizeMoney(special.trim()||wholesale):null,unit,active,expected_updated_at:products.find(p=>p.id===editing)?.updated_at} : {name:name.trim(),city:city.trim(),customer_type:customerType,route_id:customerRoute};
     await api(`/${tab}${editing && editing !== 'new' ? '/' + editing : ''}`, editing === 'new' ? 'POST' : 'PUT', body);
     setEditing(null); await refresh();
   }
@@ -105,7 +104,7 @@ export function CatalogScreen({products, customers, user, run, refresh, busy, in
           <View style={{flex: 1}}><Text style={styles.label}>Disponible para la venta</Text><Text style={styles.hint}>Los inactivos no aparecen en Vender; su historial se conserva.</Text></View>
           <Switch accessibilityLabel="Disponible para la venta" value={active} onValueChange={setActive} trackColor={{true: colors.accent, false: colors.lineStrong}} thumbColor={colors.white}/>
         </View>
-      </> : <><SearchSelect label="Ruta del cliente (obligatoria)" items={routes.filter(r=>r.active)} value={customerRoute} onChange={setCustomerRoute}/><Text style={styles.label}>Tipo de cliente (obligatorio)</Text><Choice items={[{id:'normal',name:'Normal'},{id:'wholesale',name:'Mayorista'},{id:'special',name:'Especial'}]} value={customerType} onChange={setCustomerType}/><Field label="NIT o cédula" kind="plain" value={nit} onChange={setNit} placeholder="0000000000" hint="Si no lo tienes, deja 0000000000 y cámbialo después." error={nit && !/^[0-9A-Za-z .-]*$/.test(nit) ? 'Usa solo números, letras, puntos y guiones.' : null} testID="catalog-nit"/><Field label="Ciudad o municipio" kind="name" value={city} onChange={setCity} placeholder="Ej. El Rosal" testID="catalog-city"/><Field label="Dirección" value={address} onChange={setAddress} placeholder={city.trim() || 'Ej. Calle 10 # 5-20'} hint="Si la dejas vacía, se usa la ciudad o municipio." testID="catalog-address"/></>}
+      </> : <><SearchSelect label="Ruta del cliente (obligatoria)" items={routes.filter(r=>r.active)} value={customerRoute} onChange={setCustomerRoute}/><Text style={styles.label}>Tipo de cliente (obligatorio)</Text><Choice items={[{id:'normal',name:'Normal'},{id:'wholesale',name:'Mayorista'},{id:'special',name:'Especial'}]} value={customerType} onChange={setCustomerType}/><Field label="Ciudad o municipio" kind="name" value={city} onChange={setCity} placeholder="Ej. El Rosal" testID="catalog-city"/></>}
     </Sheet>
     <Confirm visible={!!deactivate} title={`¿Desactivar “${deactivate?.name}”?`} message={isProducts ? 'Dejará de aparecer en Vender. Las ventas anteriores no cambian y puedes reactivarlo después.' : 'Dejará de aparecer en la lista de clientes. Las ventas anteriores conservan su nombre.'}
       confirmText="Desactivar" danger busy={busy} onCancel={() => setDeactivate(null)}

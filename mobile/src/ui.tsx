@@ -87,7 +87,7 @@ export function IconButton({icon, label, onPress, tone = 'gray', size = 44, disa
   </Pressable>;
 }
 
-type FieldProps = {label: string; value: string; onChange: (text: string) => void; placeholder?: string; secure?: boolean; kind?: 'text' | 'plain' | 'name' | 'decimal' | 'number' | 'phone' | 'date'; numeric?: boolean; hint?: string; error?: string | null; autoFocus?: boolean; onSubmit?: () => void; returnKey?: 'next' | 'done' | 'search' | 'go'; inputRef?: Ref<React.ComponentRef<typeof TextInput>>; multiline?: boolean; prefix?: string; right?: React.ReactNode; testID?: string; large?: boolean; required?: boolean; autoComplete?: 'username' | 'password' | 'off' | 'name' | 'tel'};
+type FieldProps = {label: string; value: string; onChange: (text: string) => void; placeholder?: string; secure?: boolean; kind?: 'text' | 'plain' | 'name' | 'decimal' | 'number' | 'phone' | 'date'; numeric?: boolean; hint?: string; error?: string | null; autoFocus?: boolean; onSubmit?: () => void; returnKey?: 'next' | 'done' | 'search' | 'go'; inputRef?: Ref<React.ComponentRef<typeof TextInput>>; multiline?: boolean; prefix?: string; right?: React.ReactNode; testID?: string; large?: boolean; required?: boolean; autoComplete?: 'username' | 'password' | 'current-password' | 'off' | 'name' | 'tel'};
 /**
  * Campo con etiqueta permanente. El error se muestra después de que la persona sale del campo (o intenta enviar),
  * no mientras escribe por primera vez; una vez visto, se actualiza en vivo hasta corregirse.

@@ -74,20 +74,22 @@ async function build(lines,widthMm,title) {
 // Encabezado común: logo, nombre y solo los datos del negocio que estén configurados (nunca se inventan).
 function businessHeader(s,L,receipt=false) {
  const lines=[{logo:true,receipt},{space:2},...(!receipt?[{text:shortBrand(s.business_name),bold:true,size:L.title,align:'center'}]:[])];
- if(s.business_nit)lines.push({text:`NIT ${s.business_nit}`,align:'center',size:L.small});
- const place=[s.business_address,s.business_city].filter(Boolean).join(' · ');
- if(place)lines.push({text:place,align:'center',size:L.small});
+ // En la factura el NIT y la dirección van bajo "COMPROBANTE DE VENTA" (ver receiptPdf).
+ if(!receipt){if(s.business_nit)lines.push({text:`NIT ${s.business_nit}`,align:'center',size:L.small});
+  const place=[s.business_address,s.business_city].filter(Boolean).join(' · ');
+  if(place)lines.push({text:place,align:'center',size:L.small});}
  if(s.business_phone&&!s.business_whatsapp)lines.push({text:`Tel. ${s.business_phone}`,align:'center',size:L.small});
  return lines;
 }
 export async function receiptPdf(sale,width=58) {
  const L=LAYOUT[width]||LAYOUT[80];const s=sale.snapshot;
  const lines=[...businessHeader(s,L,true),{space:4},{rule:'solid'},
-  {text:'COMPROBANTE DE VENTA',bold:true,align:'center',size:L.small+0.5},{rule:'solid'},
+  {text:'COMPROBANTE DE VENTA',bold:true,align:'center',size:L.small+0.5},
+  ...(s.business_nit?[{text:`NIT ${s.business_nit}`,align:'center',size:L.small}]:[]),...((s.business_address||s.business_city)?[{text:s.business_address||s.business_city,align:'center',size:L.small}]:[]),{rule:'solid'},
   {pair:['Fecha',dateOf(sale.created_at)],boldRight:true},{pair:['Hora',timeOf(sale.created_at)],boldRight:true},{pair:['Vendedor',s.seller_name],boldRight:true}];
 
  if(sale.session_number)lines.push({pair:['Caja',`#${sale.session_number}`],boldRight:true});
- lines.push({space:3},{pair:['Cliente',s.customer_name],boldRight:true},...(s.customer_nit?[{pair:['NIT',s.customer_nit],boldRight:true}]:[]),{pair:['Ciudad',s.customer_city],boldRight:true},...(s.customer_address?[{pair:['Dirección',s.customer_address],boldRight:true}]:[]),{rule:'dash'},{pair:['PRODUCTO','VALOR'],bold:true,size:L.small},{rule:'dash'});
+ lines.push({space:3},{pair:['Cliente',s.customer_name],boldRight:true},{pair:['Ciudad',s.customer_city],boldRight:true},{rule:'dash'},{pair:['PRODUCTO','VALOR'],bold:true,size:L.small},{rule:'dash'});
  for(const item of sale.items){
   const unit=item.unit==='kg'?'kg':'und';
   lines.push({text:item.name.toUpperCase(),bold:true},{pair:[`${qty(item.quantity_milli)} ${unit} × ${cop(item.price_cents)}${item.unit==='kg'?'/kg':''}`,cop(item.subtotal_cents)],boldRight:true},{space:3});

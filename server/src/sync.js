@@ -6,7 +6,7 @@ import {saveWorkspace,workspaceSchema} from './sale-workspaces.js';
 import {schemas} from './validation.js';
 import {activeReservation,prepareOfflineRoute,releaseOfflineRoute,ingestRouteSale,ensureReservedDraft} from './offline-route.js';
 import {dataGeneration,requireGeneration} from './data-generation.js';
-import {customerView,detailsFor,saveDetails} from './business.js';
+import {customerView} from './business.js';
 import {claimReceipt} from './receipt-numbers.js';
 import {routeFor,productsFor} from './commerce.js';
 import {randomBytes} from 'node:crypto';
@@ -92,7 +92,7 @@ function applyEvent(db,user,deviceId,event){
  if(event.type==='route.sale')return ingestRouteSale(db,user,deviceId,event);
  if(event.type==='sale.create'&&routeFor(db,user))fail(409,'Las ventas por ruta requieren confirmación en línea para proteger el inventario compartido.');
  if(event.type==='customer.create'){
-  db.prepare('INSERT INTO customers VALUES (?,?,?,?,?,?)').run(event.id,d.name,d.city,1,event.created_at,event.created_at);saveDetails(db,event.id,d.city,d);
+  db.prepare('INSERT INTO customers VALUES (?,?,?,?,?,?)').run(event.id,d.name,d.city,1,event.created_at,event.created_at);
   audit(db,user.id,'customer.create',event.id,{device_id:deviceId});
   return {id:event.id};
  }
@@ -130,7 +130,7 @@ function applyEvent(db,user,deviceId,event){
  });
  const total=items.reduce((n,i)=>n+i.subtotal_cents,0);
  if(!Number.isSafeInteger(total)||total>100_000_000_000)fail(400,'Total fuera de rango.');
- const snapshot={...catalog.settings,receipt_number:claimReceipt(db,event.id,deviceId,d.receipt_sequence??null),customer_name:d.customer_name,customer_city:d.customer_city,...(({nit,address})=>({customer_nit:nit,customer_address:address}))(detailsFor(db,{id:d.customer_id,city:d.customer_city})),seller_name:user.name,ticket_number:ticketNumber(deviceId,event.sequence),device_id:deviceId,catalog_version:d.catalog_version};
+ const snapshot={...catalog.settings,receipt_number:claimReceipt(db,event.id,deviceId,d.receipt_sequence??null),customer_name:d.customer_name,customer_city:d.customer_city,seller_name:user.name,ticket_number:ticketNumber(deviceId,event.sequence),device_id:deviceId,catalog_version:d.catalog_version};
  const number=db.prepare('SELECT COALESCE(MAX(number),0)+1 AS n FROM sales').get().n;
  db.prepare('INSERT INTO sales VALUES (?,?,?,?,?,?,?,?,?,?)').run(event.id,number,session.id,user.id,d.customer_id,event.created_at,total,JSON.stringify(snapshot),event.id,digest(canonical(event)));
  const warnings=[];

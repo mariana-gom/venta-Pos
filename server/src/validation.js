@@ -9,7 +9,7 @@ export const schemas = {
  userStatus:z.object({active:z.boolean()}),
  password:z.object({password:z.string().min(12).max(128)}),
  product:z.object({code:z.string().trim().regex(/^[a-zA-Z0-9._-]{1,80}$/).optional(),wholesale_price:decimal.nullable().optional(),special_price:decimal.nullable().optional(),codes:codeSchema.optional(),name:text(),price:decimal,unit:z.enum(['unit','kg']),active:z.boolean().default(true),stock:decimal.nullable().default(null),expected_stock_milli:z.number().int().nullable().optional(),expected_updated_at:z.string().optional()}),
- customer:z.object({route_id:z.string().uuid(),name:text(),city:text(100),nit:z.string().trim().max(30).regex(/^[0-9A-Za-z .-]*$/,'El NIT solo admite números, letras, puntos y guiones.').optional(),address:z.string().trim().max(160).optional(),customer_type:z.enum(['normal','wholesale','special']).default('normal')}),
+ customer:z.object({route_id:z.string().uuid(),name:text(),city:text(100),customer_type:z.enum(['normal','wholesale','special']).default('normal')}),
  platform:z.object({name:text(80),active:z.boolean().default(true)}),
  settings:z.object({business_name:text(),paper_width:z.union([z.literal(58),z.literal(80)]),business_nit:z.string().trim().max(40).optional(),business_address:z.string().trim().max(160).optional(),business_phone:z.string().trim().max(40).optional(),business_city:z.string().trim().max(100).optional()}),
  opening:z.object({opening:decimal.default('0')}),
