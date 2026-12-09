@@ -1,5 +1,4 @@
 import {WHATSAPP_NUMBER,WHATSAPP_PATH,clientDebt,creditRows} from './receipt-contact.js';
-import {publicNumber} from './receipt-numbers.js';
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
 import { cop,difference } from './money.js';
@@ -20,7 +19,6 @@ const timeOf=value=>new Intl.DateTimeFormat('es-CO',{hour:'numeric',minute:'2-di
 const stamp=value=>`${dateOf(value)} ${timeOf(value)}`;
 const qty=milli=>new Intl.NumberFormat('es-CO',{maximumFractionDigits:3}).format(milli/1000);
 const shortBrand=name=>!name||/^(?:DISTRIBUIDORA & SALSAMENTARIA DANNY'S|DANNY'S(?: POS)?)$/i.test(name.trim())?'Dok Pollo MC':name;
-const saleNumber=sale=>/^P-\d{2,}$/.test(sale.snapshot.receipt_number||'')?sale.snapshot.receipt_number:publicNumber(sale.number);
 // Tipos de línea: {text}, {pair:[izq,der]}, {rule:'dash'|'solid'|'double'}, {space}, {logo}.
 // Se mide todo antes de crear la página para que el ticket tenga la altura justa, sin papel vacío ni recortes.
 async function build(lines,widthMm,title) {
@@ -85,11 +83,11 @@ function businessHeader(s,L,receipt=false) {
 export async function receiptPdf(sale,width=58) {
  const L=LAYOUT[width]||LAYOUT[80];const s=sale.snapshot;
  const lines=[...businessHeader(s,L,true),{space:4},{rule:'solid'},
-  {text:'COMPROBANTE DE VENTA',bold:true,align:'center',size:L.small+0.5},{text:`Venta ${saleNumber(sale)}`,bold:true,size:L.total,align:'center'},{rule:'solid'},
+  {text:'COMPROBANTE DE VENTA',bold:true,align:'center',size:L.small+0.5},{rule:'solid'},
   {pair:['Fecha',dateOf(sale.created_at)],boldRight:true},{pair:['Hora',timeOf(sale.created_at)],boldRight:true},{pair:['Vendedor',s.seller_name],boldRight:true}];
 
  if(sale.session_number)lines.push({pair:['Caja',`#${sale.session_number}`],boldRight:true});
- lines.push({space:3},{pair:['Cliente',s.customer_name],boldRight:true},{pair:['Ciudad',s.customer_city],boldRight:true},{rule:'dash'},{pair:['PRODUCTO','VALOR'],bold:true,size:L.small},{rule:'dash'});
+ lines.push({space:3},{pair:['Cliente',s.customer_name],boldRight:true},...(s.customer_nit?[{pair:['NIT',s.customer_nit],boldRight:true}]:[]),{pair:['Ciudad',s.customer_city],boldRight:true},...(s.customer_address?[{pair:['Dirección',s.customer_address],boldRight:true}]:[]),{rule:'dash'},{pair:['PRODUCTO','VALOR'],bold:true,size:L.small},{rule:'dash'});
  for(const item of sale.items){
   const unit=item.unit==='kg'?'kg':'und';
   lines.push({text:item.name.toUpperCase(),bold:true},{pair:[`${qty(item.quantity_milli)} ${unit} × ${cop(item.price_cents)}${item.unit==='kg'?'/kg':''}`,cop(item.subtotal_cents)],boldRight:true},{space:3});
@@ -109,7 +107,7 @@ export async function receiptPdf(sale,width=58) {
  }
  lines.push({rule:'dash'},{whatsapp:true},{space:2},{text:'¡Gracias por su compra!',bold:true,align:'center'},{space:3},
   {text:'Comprobante de venta.',align:'center',size:L.small});
- return build(lines,width,`Venta ${saleNumber(sale)}`);
+ return build(lines,width,'Comprobante de venta');
 }
 export async function closurePdf(closure,width=58) {
  const L=LAYOUT[width]||LAYOUT[80];const s=closure.snapshot;const signed=n=>`${n>0?'+':''}${cop(n)}`;

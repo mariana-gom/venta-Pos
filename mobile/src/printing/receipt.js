@@ -1,8 +1,10 @@
 import {WHATSAPP_NUMBER,WHATSAPP_MARKER,WHATSAPP_PATH,clientDebt,creditRows} from './contact.js';
-import {saleNumber,businessName} from './number.js';
+import {businessName} from './number.js';
 // Values come from saved receipts; strip control bytes before ESC/POS output.
 const safe=value=>String(value??'').replace(/[\x00-\x1f\x7f]/g,' ').trim();
 const money=n=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:Number(n)%100?2:0}).format(n/100).replace(/[\u00a0\u202f]/g,' ');
+// Temporada navideña (1 dic – 6 ene, hora de Colombia) según la fecha de la venta: una reimpresión conserva el mismo texto.
+const festive=value=>{const [m,d]=new Intl.DateTimeFormat('en-CA',{month:'2-digit',day:'2-digit',timeZone:'America/Bogota'}).format(new Date(value||Date.now())).split('-').map(Number);return m===12||(m===1&&d<=6);};
 const qty=n=>new Intl.NumberFormat('es-CO',{maximumFractionDigits:3}).format(n/1000);
 export function ticketLines(record,kind='sale',width=58){
  const s=record.snapshot,columns=width===58?32:48,lines=[];
@@ -15,10 +17,11 @@ export function ticketLines(record,kind='sale',width=58){
  const rule=(char='-')=>add(char.repeat(columns));
  if(kind!=='sale')center(businessName(s.business_name));if(s.business_nit)center('NIT '+s.business_nit);if(s.business_address)center(s.business_address);if(s.business_city)center(s.business_city);if(s.business_phone&&!s.business_whatsapp)center('Tel. '+s.business_phone);
  rule();center(kind==='sale'?(s.provisional?'VENTA PROVISIONAL':'COMPROBANTE DE VENTA'):'CIERRE DE CAJA');if(s.provisional){center('PENDIENTE DE VALIDACIÓN');center('DE STOCK Y PAGOS');}
- center(kind==='sale'?saleNumber(record):`C-${String(record.number).padStart(2,'0')}`);
+ // El número de venta es interno (Historial); la factura del cliente no lo imprime. Los cierres conservan su número.
+ if(kind!=='sale')center(`C-${String(record.number).padStart(2,'0')}`);
  center(new Intl.DateTimeFormat('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'}).format(new Date(record.created_at)));rule();
  if(kind==='sale'){
-  add('Vendedor: '+s.seller_name);add('Cliente: '+s.customer_name);if(s.customer_city)add(s.customer_city);rule();
+  add('Vendedor: '+s.seller_name);add('Cliente: '+s.customer_name);if(s.customer_nit)add('NIT: '+s.customer_nit);if(s.customer_city)add(s.customer_city);if(s.customer_address)add('Dirección: '+s.customer_address);rule();
   for(const i of record.items||[]){add(i.name.toUpperCase());add(`${qty(i.quantity_milli)} ${i.unit==='kg'?'KG':'UND'} x ${money(i.price_cents)}`);pair('Importe',money(i.subtotal_cents));add('');}
   rule('=');pair('TOTAL',money(record.total_cents));rule('=');
   for(const p of record.payments||[]){pair(p.method==='cash'?'EFECTIVO':p.platform_name||'ELECTRÓNICO',money(p.amount_cents));if(p.reference)add('Ref: '+p.reference);}
@@ -26,7 +29,7 @@ export function ticketLines(record,kind='sale',width=58){
   if(s.credit){center('VENTA A CRÉDITO');if(s.initial_paid_cents>0&&!creditRows(s).length)pair('Abono inicial',money(s.initial_paid_cents));center((s.initial_balance_cents||0)===0?'PAGADA':s.initial_paid_cents?'PAGO PARCIAL':'PENDIENTE');}
   if(creditRows(s).length){rule();for(const [label,value] of creditRows(s))pair(label,money(value));}
   else if(clientDebt(s)>0){rule();pair('Saldo del cliente',money(clientDebt(s)));}
-  rule();add(WHATSAPP_MARKER);center('¡Gracias por su compra!');add('');center('Comprobante de venta.');
+  rule();add(WHATSAPP_MARKER);center('¡Gracias por su compra!');if(kind==='sale'&&festive(record.created_at)){center('* ¡Feliz Navidad y *');center('* próspero Año Nuevo! *');}add('');center('Comprobante de venta.');
  }else{
   add('Abrió: '+s.opener_name);add('Cerró: '+s.admin_name);rule();
   pair('Ventas',String(s.sale_count));pair('Total vendido',money(s.total_cents));pair('Base inicial',money(s.opening_cents));

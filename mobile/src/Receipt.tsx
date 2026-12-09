@@ -3,7 +3,7 @@ import {FontAwesome} from '@expo/vector-icons';
 import {businessName} from './printing/number';
 import React from 'react';
 import {Image, StyleSheet, Text, View} from 'react-native';
-import {cop, quantityLabel, receiptNumber, saleNumber, shortDate, time} from './format';
+import {cop, quantityLabel, shortDate, time} from './format';
 import type {Sale} from './types';
 
 // Logo de Dok Pollo MC; el controlador térmico lo convierte a blanco y negro.
@@ -23,14 +23,13 @@ export function Receipt({sale, width}: {sale: Sale; width: 58 | 80}) {
     <Text style={{fontSize: big ? size + 6 : small ? size - 2 : size, fontWeight: bold ? '700' : '400', textAlign: center ? 'center' : 'left', color: '#111', lineHeight: (big ? size + 6 : small ? size - 2 : size) * 1.35}}>{children}</Text>;
   const Pair = ({left, right, bold, big}: {left: string; right: string; bold?: boolean; big?: boolean}) =>
     <View style={r.pair}><Text style={{fontSize: big ? size + 4 : size, fontWeight: bold ? '800' : '400', color: '#111'}}>{left}</Text><Text style={{flexShrink: 1, textAlign: 'right', fontSize: big ? size + 4 : size, fontWeight: '700', color: '#111', fontVariant: ['tabular-nums']}}>{right}</Text></View>;
-  return <View testID="receipt-preview" accessibilityLabel={`Comprobante venta ${saleNumber(sale)}`} style={[r.paper, {width: paper}]}>
+  return <View testID="receipt-preview" accessibilityLabel={`Comprobante de venta del ${shortDate(sale.created_at)}`} style={[r.paper, {width: paper}]}>
     <Image source={PRINT_LOGO} resizeMode="contain" accessibilityLabel="Logo DOK POLLO MC" style={{width: paper * 0.88, height: paper * 0.88 * 1152/1365, alignSelf: 'center'}}/>
     {!!s.business_nit && <T center small>NIT {s.business_nit}</T>}
     {!!place && <T center small>{place}</T>}
     {!!s.business_phone && !s.business_whatsapp && <T center small>Tel. {s.business_phone}</T>}
     <View style={r.solid}/>
     <T center small bold>{s.provisional?'VENTA PROVISIONAL':'COMPROBANTE DE VENTA'}</T>{s.provisional&&<T center bold>PENDIENTE DE VALIDACIÓN DE STOCK Y PAGOS</T>}
-    <T center big bold>Venta {saleNumber(sale)}</T>
     <View style={r.solid}/>
     <Pair left="Fecha" right={shortDate(sale.created_at)}/>
     <Pair left="Hora" right={time(sale.created_at)}/>
@@ -38,7 +37,9 @@ export function Receipt({sale, width}: {sale: Sale; width: 58 | 80}) {
     {!!sale.session_number && <Pair left="Caja" right={`#${sale.session_number}`}/>}
     <View style={{height: 4}}/>
     <Pair left="Cliente" right={s.customer_name}/>
+    {!!s.customer_nit && <Pair left="NIT" right={s.customer_nit}/>}
     <Pair left="Ciudad" right={s.customer_city}/>
+    {!!s.customer_address && <Pair left="Dirección" right={s.customer_address}/>}
     <View style={r.dash}/>
     <View style={r.pair}><T small bold>PRODUCTO</T><T small bold>VALOR</T></View>
     <View style={r.dash}/>

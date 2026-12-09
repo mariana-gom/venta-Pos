@@ -73,7 +73,7 @@ try{
  const sales=await call('/sales');if(sales.count!==1)throw new Error(`Se esperaban 1 venta, hay ${sales.count}`);
  const gaseosa=(await call('/products')).find(p=>p.name==='Gaseosa');if(gaseosa.stock_milli!==7000)throw new Error('Stock de gaseosa no actualizado: '+gaseosa.stock_milli);
  // Comprobante: vista previa con datos guardados y descarga del PDF.
- await id('sale-view-receipt').click();await expect(id('receipt-preview')).toBeVisible();await expect(id('receipt-preview')).toContainText('Venta P-01');await expect(id('receipt-preview')).toContainText('125,5 kg');await expect(id('receipt-preview')).toContainText('No es factura electrónica.');await capture('comprobante');
+ await id('sale-view-receipt').click();await expect(id('receipt-preview')).toBeVisible();await expect(id('receipt-preview')).not.toContainText('P-01');await expect(id('receipt-preview')).toContainText('125,5 kg');await expect(id('receipt-preview')).toContainText('No es factura electrónica.');await capture('comprobante');
  const download=page.waitForEvent('download');await id('receipt-pdf').click();await(await download).saveAs(join(directory,'sale.pdf'));
  // Segunda venta en efectivo con cálculo de cambio.
  await id('tab-sale').click();await id('customer-picker').click();await page.getByRole('button',{name:'Ana, Bogotá'}).click();await id('product-search').fill('Gaseosa');await id('add-Gaseosa').click();await id('quantity-save').click();await id('checkout').click();await page.getByRole('radio',{name:'Efectivo'}).click();
@@ -89,7 +89,7 @@ try{
  const revoked=await fetch(origin+'/api/me',{headers:{Authorization:`Bearer ${previousToken}`}});if(revoked.status!==401)throw new Error('El token anterior sigue activo.');
  // Administrador: datos del comprobante, cierre de caja con diferencias y detalle.
  await signIn('admin-test');await expect(page.getByText('Hola, Administradora')).toBeVisible();
- await id('profile-button').click();await page.getByRole('button',{name:'Datos del negocio'}).click();await page.getByLabel('NIT o identificación (opcional)').fill('900.123.456-7');await page.getByLabel('Ciudad (opcional)').fill('El Rosal');await id('settings-save').click();await expect(page.getByText('NIT 900.123.456-7')).toBeVisible();await capture('perfil-admin');
+ await id('profile-button').click();await id('account-settings').click();await page.getByRole('button',{name:'Datos del negocio'}).click();await page.getByLabel('NIT o identificación (opcional)').fill('900.123.456-7');await page.getByLabel('Ciudad (opcional)').fill('El Rosal');await id('settings-save').click();await expect(page.getByText('NIT 900.123.456-7')).toBeVisible();await capture('perfil-admin');
  await id('tab-cash').click();await capture('caja-admin');await page.getByRole('button',{name:'Cerrar caja'}).click();
  await id('close-cash').fill('54.000');await page.getByRole('button',{name:/Coincide con lo registrado/}).click();await expect(page.getByText('Cuadra exacto').first()).toBeVisible();await capture('caja-cierre');
  await id('review-close').click();await page.getByRole('button',{name:'Confirmar cierre definitivo'}).click();await expect(id('closure-detail')).toBeVisible();await expect(page.getByText('Cierre #0001')).toBeVisible();await capture('cierre');

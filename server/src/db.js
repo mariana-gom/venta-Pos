@@ -18,6 +18,7 @@ export function openDatabase(path = process.env.DATABASE_PATH || './data/pos.sql
 }
 export const DEFAULT_BUSINESS_NAME = "Dok Pollo MC";
 // Datos opcionales del comprobante. Se agregan sin tocar filas existentes; vacío = no se imprime.
+export const DEFAULT_CUSTOMER_NIT = '0000000000';
 export const BUSINESS_FIELDS = ['business_nit','business_address','business_phone','business_city'];
 function migrate(db) {
  db.exec("CREATE TABLE IF NOT EXISTS data_generation(id INTEGER PRIMARY KEY CHECK(id=1),generation TEXT NOT NULL); INSERT OR IGNORE INTO data_generation VALUES(1,'initial');");
@@ -60,6 +61,10 @@ function migrate(db) {
  for(const r of legacyReferences)db.prepare('INSERT OR IGNORE INTO payment_references VALUES (?,?,?,?,?,?,?)').run('legacy-'+r.payment_id,r.platform_id,String(r.reference).trim(),String(r.reference).normalize('NFKC').replace(/\s/g,'').toUpperCase(),r.payment_id,null,r.created_at);
 
 
+ // NIT y dirección del cliente en tabla aparte (no altera los INSERT existentes de customers).
+ // Clientes sin datos: NIT genérico 0000000000 y dirección = su ciudad, editables después.
+ db.exec(`CREATE TABLE IF NOT EXISTS customer_details(customer_id TEXT PRIMARY KEY REFERENCES customers(id),nit TEXT NOT NULL,address TEXT NOT NULL);
+  INSERT OR IGNORE INTO customer_details SELECT id,'${DEFAULT_CUSTOMER_NIT}',city FROM customers;`);
  const columns = new Set(db.prepare('PRAGMA table_info(settings)').all().map(c => c.name));
  for (const field of BUSINESS_FIELDS) if (!columns.has(field)) db.exec(`ALTER TABLE settings ADD COLUMN ${field} TEXT NOT NULL DEFAULT ''`);
  // Solo reemplaza el nombre genérico inicial; un nombre configurado por el administrador se respeta.

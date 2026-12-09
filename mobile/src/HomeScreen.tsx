@@ -4,6 +4,7 @@ import {Pressable, Text, View, useWindowDimensions} from 'react-native';
 import {Feather} from '@expo/vector-icons';
 import {Banner, Button, IconButton, ListRow, Page, Section, Stat, capitalize, colors, cop, fitSize, longToday, radius, styles, time} from './ui';
 import type {CashSession, Tab, User} from './types';
+import {SeasonGreeting, isChristmasSeason} from './Christmas';
 import type {Run} from '../App';
 type Props = {user: User; route: {id: string; name: string} | null; sessions: CashSession[]; busy: boolean; run: Run; refresh: () => Promise<void>; go: (tab: Tab) => void; onHistory: () => void; onCatalog: (sub: 'products' | 'customers') => void};
 export function HomeScreen({user, route, sessions, busy, run, refresh, go, onHistory, onCatalog}: Props) {
@@ -34,6 +35,8 @@ export function HomeScreen({user, route, sessions, busy, run, refresh, go, onHis
       </View>
       <IconButton icon="refresh-cw" label="Actualizar resumen" onPress={() => run(refresh, 'Resumen actualizado')} disabled={busy} testID="refresh-home"/>
     </View>
+
+    {isChristmasSeason() && <SeasonGreeting name={user.name.split(' ')[0]}/>}
 
     {!admin && !route && <Banner tone="orange" title="No tienes una ruta asignada" text="Tus clientes, inventario y cierre dependen de la ruta. Pide al administrador que te asigne una."/>}
 

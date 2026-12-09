@@ -26,6 +26,8 @@ import {offlineEnabled,startSync,subscribeSync} from './src/offline/runtime';
 import {OperationsScreen} from './src/OperationsScreen';
 import {SettingsScreen} from './src/SettingsScreen';
 import {MenuScreen} from './src/MenuScreen';
+import {AccountSheet} from './src/AccountSheet';
+import {Garland,SantaHat,isChristmasSeason} from './src/Christmas';
 // Cinco pestañas caben desde 320 px. Vender es la acción principal (botón morado); la sección actual se marca con la barra superior y el texto.
 // Lo diario queda a un toque; el resto de módulos vive en "Más", agrupado por tarea.
 const tabs=[{id:'home',name:'Inicio',icon:'home'},{id:'cash',name:'Caja',icon:'inbox'},{id:'sale',name:'Vender',icon:'shopping-cart'},{id:'history',name:'Historial',icon:'clock'},{id:'more',name:'Más',icon:'grid'}] as const;
@@ -39,7 +41,8 @@ function Main(){
  const [viewportHeight,setViewportHeight]=useState<number|undefined>(undefined);useEffect(()=>{if(Platform.OS!=='web')return;const change=()=>setViewportHeight(window.visualViewport?.height);change();window.visualViewport?.addEventListener('resize',change);return ()=>window.visualViewport?.removeEventListener('resize',change);},[]);
  const [user,setUser]=useState<User|null>(null),[boot,setBoot]=useState(true),[busy,setBusy]=useState(false),[tab,setTab]=useState<Tab>('home');
  const [products,setProducts]=useState<Product[]>([]),[customers,setCustomers]=useState<Customer[]>([]),[platforms,setPlatforms]=useState<PayPlatform[]>([]),[sessions,setSessions]=useState<CashSession[]>([]),[settings,setSettings]=useState<Settings>({business_name:"Dok Pollo MC",paper_width:80}),[sale,setSale]=useState<Sale|null>(null),[closure,setClosure]=useState<Closure|null>(null),[sessionFilter,setSessionFilter]=useState(''),[historyVersion,setHistoryVersion]=useState(0),[catalogTab,setCatalogTab]=useState<'products'|'customers'>('products'),[catalogVersion,setCatalogVersion]=useState(0),[toast,setToast]=useState('');
- const [route,setRoute]=useState<{id:string;name:string}|null>(null),[flow,setFlow]=useState(false);
+ const [route,setRoute]=useState<{id:string;name:string}|null>(null),[flow,setFlow]=useState(false),[account,setAccount]=useState(false);
+ const season=isChristmasSeason();
  const keyboard=useKeyboardVisible(),sync=useSyncStatus();
  const toastTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  const notify=useCallback((text:string)=>{setToast(text);clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(''),2600);},[]);
@@ -53,7 +56,7 @@ function Main(){
  },[]);
  useEffect(()=>{void restoreSession().then(async u=>{if(u){setUser(u);await refresh();}}).catch(e=>setError({text:e.message,detail:e instanceof ApiError?e.detail:undefined})).finally(()=>setBoot(false));},[]);
  // Botón atrás de Android: primero cierra hojas/subpantallas, luego vuelve a Más (desde sus módulos) o a Inicio, y solo entonces sale.
- useHardwareBack(()=>{if(user&&moreTabs.includes(tab)){setTab('more');return true;}if(user&&tab!=='home'){setTab('home');return true;}return false;});
+ useHardwareBack(()=>{if(account){setAccount(false);return true;}if(user&&moreTabs.includes(tab)){setTab('more');return true;}if(user&&tab!=='home'){setTab('home');return true;}return false;});
  useEffect(()=>{if(!user||!offlineEnabled)return;const stop=startSync();let last:string|null=null;const unsubscribe=subscribeSync(s=>{if(!s.running&&s.last_sync&&s.last_sync!==last){last=s.last_sync;void refresh().catch(()=>{});}});return ()=>{stop();unsubscribe();};},[user?.id,refresh]);
  useEffect(()=>user?startWebSalesSync(refresh):undefined,[user?.id,refresh]);
  const own=sessions.find(s=>s.opened_by===user?.id&&s.state==='open'&&(offlineEnabled||!s.device_id));
@@ -70,9 +73,9 @@ function Main(){
  // En el cobro y con el teclado abierto se oculta la navegación: más espacio para el campo activo y la acción de continuar.
  const showNav=!keyboard&&!(flow&&tab==='sale');
  return <SafeAreaView style={[local.root,viewportHeight?{height:viewportHeight}:undefined]} edges={['top','left','right','bottom']}><StatusBar style="dark"/>
-  <View style={local.top}>
+  <View style={[local.top,season&&{borderBottomWidth:0}]}>
    <Pressable accessibilityRole="button" accessibilityLabel={`Ir a inicio${state?`. ${state.text}`:''}`} onPress={()=>go('home')} style={local.brandGroup}>
-    <Logo width={32}/>
+    <View><Logo width={32}/>{season&&<SantaHat size={32}/>}</View>
     {!narrow&&<View style={{flexShrink:1,minWidth:0}}>
      <Text numberOfLines={1} style={local.brandText}>{brand}</Text>
      {state&&<View testID="sync-status" accessibilityLiveRegion="polite" style={local.syncLine}><Feather name={state.icon} size={11} color={stateColor}/><Text numberOfLines={1} style={[local.syncText,{color:stateColor}]}>{state.text}</Text></View>}
@@ -81,10 +84,11 @@ function Main(){
    <Pressable testID="cash-status" accessibilityRole="button" accessibilityLabel={own?'Caja abierta, ver caja':'Caja cerrada, abrir caja'} onPress={()=>go('cash')} style={[local.cashPill,{backgroundColor:own?colors.greenSoft:colors.orangeSoft}]}>
     {width>=400&&<Feather name={own?'unlock':'lock'} size={13} color={own?colors.greenDark:colors.orange}/>}<Text numberOfLines={1} style={[local.cashText,{color:own?colors.greenDark:colors.orange}]}>{own?`Caja${own.number?' #'+own.number:''}`:'Sin caja'}</Text>
    </Pressable>
-   <Pressable testID="profile-button" accessibilityRole="button" accessibilityLabel="Mi perfil y configuración" onPress={()=>go('settings')} style={[local.avatar,tab==='settings'&&{borderColor:colors.accent,borderWidth:2}]}>
+   <Pressable testID="profile-button" accessibilityRole="button" accessibilityLabel="Mi cuenta: cerrar sesión, sincronización y configuración" onPress={()=>setAccount(true)} hitSlop={4} style={[local.avatar,(tab==='settings'||account)&&{borderColor:colors.accent,borderWidth:2}]}>
     <Text style={local.avatarText}>{initials(user.name)}</Text>
    </Pressable>
   </View>
+  {season&&<Garland/>}
   {narrow&&state&&state.tone!=='green'&&<View testID="sync-status" accessibilityLiveRegion="polite" style={local.syncStrip}><Feather name={state.icon} size={13} color={stateColor}/><Text numberOfLines={1} style={[local.syncText,{color:stateColor,fontSize:12}]}>{state.text}</Text></View>}
   <View style={{flex:1}}>
    <ProgressBar active={busy}/>
@@ -106,6 +110,7 @@ function Main(){
    {tab==='settings'&&<SettingsScreen onBack={()=>go('more')} user={user} settings={settings} platforms={platforms} run={run} refresh={refresh} busy={busy} logout={logout}/>}
    {!!toast&&<Toast text={toast}/>}
   </View>
+  <AccountSheet visible={account} onClose={()=>setAccount(false)} user={user} route={route} run={run} busy={busy} onSettings={()=>go('settings')} onLogout={logout}/>
   {showNav&&<View style={styles.nav} accessibilityRole="tablist">{tabs.map(t=>{const on=tab===t.id||(t.id==='more'&&moreTabs.includes(tab));const center=t.id==='sale';return <Pressable key={t.id} testID={`tab-${t.id}`} accessibilityRole="tab" accessibilityLabel={t.name} accessibilityState={{selected:on}} onPress={()=>t.id==='history'?history():go(t.id)} style={({pressed})=>[styles.navItem,pressed&&{backgroundColor:colors.subtle}]}>
    <View style={[local.indicator,on&&{backgroundColor:colors.accent}]}/>
    {center?<View style={local.sellIcon}><Feather name={t.icon} size={20} color="white"/></View>:<View style={[local.navPill,on&&{backgroundColor:colors.accentSoft}]}><Feather name={t.icon} size={20} color={on?colors.accent:colors.muted}/></View>}

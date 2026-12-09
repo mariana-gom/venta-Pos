@@ -84,7 +84,7 @@ export function SettingsScreen({user, settings, platforms, run, refresh, busy, l
       </Group>
     </>}
 
-    <Button title="Cerrar sesión" icon="log-out" variant="outline" danger onPress={() => setConfirmLogout(true)} testID="logout"/>
+    <Button title="Cerrar sesión" icon="log-out" variant="outline" danger onPress={() => setConfirmLogout(true)} testID="settings-logout"/>
     <Text style={[styles.small, {textAlign: 'center', fontSize: 11}]}>Servidor: {API_URL}</Text>
     <Confirm visible={confirmLogout} title="¿Cerrar sesión?" message="Las ventas quedan guardadas y tu caja no se cierra al salir. Para volver, ingresa con tu usuario y contraseña." confirmText="Cerrar sesión" busy={busy} onCancel={() => setConfirmLogout(false)} onConfirm={() => { setConfirmLogout(false); logout(); }}/>
   </Page>;

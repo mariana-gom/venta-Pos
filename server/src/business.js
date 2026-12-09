@@ -3,7 +3,7 @@ import {activeRouteClosure} from './route-state.js';
 import {replaceDelivery,closeRoute,reopenRoute} from './route-operations.js';
 import {paymentsFor} from './payments.js';
 import {z} from 'zod';
-import {id,now,transaction,audit} from './db.js';
+import {DEFAULT_CUSTOMER_NIT,id,now,transaction,audit} from './db.js';
 import {admin,digest} from './auth.js';
 import {fail} from './service.js';
 import {routeFor,account,customerAccess,balance,productsFor} from './commerce.js';
@@ -23,7 +23,10 @@ export function requireOpenRoute(db,route,at=now()){
  if(!currentOpening(db,route.id))fail(409,'La ruta está cerrada. Primero abre la ruta correspondiente.');
 }
 export function agentsFor(db,user){return db.prepare(`SELECT * FROM sales_agents WHERE user_id=? AND active=1 ORDER BY name`).all(user.id);}
-export function customerView(db,c){const routes=db.prepare('SELECT r.id,r.name,r.active FROM routes r JOIN customer_routes cr ON cr.route_id=r.id WHERE cr.customer_id=? ORDER BY r.name').all(c.id);return {...c,customer_type:typeFor(db,c.id),route_id:routes.length===1?routes[0].id:null,routes};}
+/** NIT y dirección del cliente; si aún no tiene fila (cliente recién sincronizado), valores iniciales. */
+export function detailsFor(db,c){const d=c?.id&&db.prepare('SELECT nit,address FROM customer_details WHERE customer_id=?').get(c.id);return {nit:d?.nit||DEFAULT_CUSTOMER_NIT,address:d?.address||c?.city||''};}
+export function saveDetails(db,customerId,city,input={}){const current=db.prepare('SELECT nit,address FROM customer_details WHERE customer_id=?').get(customerId);const nit=input.nit?.trim()||current?.nit||DEFAULT_CUSTOMER_NIT,address=input.address?.trim()||current?.address||city;db.prepare('INSERT INTO customer_details VALUES (?,?,?) ON CONFLICT(customer_id) DO UPDATE SET nit=excluded.nit,address=excluded.address').run(customerId,nit,address);}
+export function customerView(db,c){const routes=db.prepare('SELECT r.id,r.name,r.active FROM routes r JOIN customer_routes cr ON cr.route_id=r.id WHERE cr.customer_id=? ORDER BY r.name').all(c.id);return {...c,...detailsFor(db,c),customer_type:typeFor(db,c.id),route_id:routes.length===1?routes[0].id:null,routes};}
 export function inventoryReport(db,routeId,from,to){
  const p=period(from,to),start=p.start||'0000',end=p.end;
  const groups=db.prepare('SELECT s.*,g.name,g.unit FROM route_stock s JOIN inventory_groups g ON g.id=s.group_id WHERE route_id=?').all(routeId).map(g=>{
